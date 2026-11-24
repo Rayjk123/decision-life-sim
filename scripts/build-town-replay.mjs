@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { gunzipSync } from 'node:zlib';
+import { gzipSync, gunzipSync } from 'node:zlib';
 
 const assets = new URL('../packages/town/', import.meta.url);
 export const monthFile = sequence => 'months/' + String(sequence).padStart(4, '0') + '.json.gz';
@@ -19,6 +19,22 @@ export async function buildReplay(source, output, epoch = Date.now()) {
   }
   assert.equal(published, months, 'Replay is incomplete');
   assert.equal(latest, monthFile(months), 'Latest frame does not match the manifest');
+  const probeInput = await readFile(join(source, 'what-ifs.json.gz')).catch(error => {
+    if (error.code !== 'ENOENT') throw error;
+    return null;
+  });
+  const probes = probeInput && JSON.parse(gunzipSync(probeInput));
+  const samples = probes?.samples ?? {};
+  if (probes) assert.equal(probes.model, model, 'What-if model must match the recording');
+  for (const month of Object.keys(samples)) {
+    assert(/^[1-9]\d*$/.test(month) && Number(month) >= firstMonth && Number(month) < firstMonth+months,
+      'What-if month is outside the recording');
+  }
+  const whatIfIds = {};
+  const publicSamples = {};
+  let featuredWhatIf;
+  let strongestShift = -1;
+  let whatIfCount = 0;
   const expected = Array.from({length: months}, (_, index) => monthFile(index + 1));
   const files = new Set(await readdir(join(source, 'months')));
   assert.equal(files.size, months, 'Unexpected files or missing files in months/');
@@ -70,6 +86,36 @@ export async function buildReplay(source, output, epoch = Date.now()) {
         if (sim.decision.valid === false) invalidDecisions++;
       }
     }
+    const monthSamples = samples[frame.month];
+    if (monthSamples) {
+      const exported = {};
+      for (const [id, probe] of Object.entries(monthSamples)) {
+        const recorded = residents.get(id);
+        const location = path+' · '+id;
+        assert(recorded?.decision?.model === model && recorded.probabilities, location+': missing matching decision');
+        const {beforeCoin,afterCoin,variant,movesAdded,movesRemoved} = probe;
+        assert(Number.isSafeInteger(beforeCoin) && beforeCoin > 0 && afterCoin === 2*beforeCoin,
+          location+': invalid double-coin balances');
+        const base = recorded.probabilities;
+        const weights = Object.values(variant);
+        assert(weights.every(p=>Number.isFinite(p) && p>=0 && p<=1)
+          && Math.abs(weights.reduce((sum,p)=>sum+p,0)-1)<1e-6, location+': invalid what-if odds');
+        assert.deepEqual([...movesAdded].sort(),Object.keys(variant).filter(move=>!Object.hasOwn(base,move)).sort(),
+          location+': mismatched new options');
+        assert.deepEqual([...movesRemoved].sort(),Object.keys(base).filter(move=>!Object.hasOwn(variant,move)).sort(),
+          location+': mismatched removed options');
+        exported[id] = {beforeCoin,afterCoin,variant,movesAdded,movesRemoved};
+        whatIfCount++;
+        const shift = [...new Set([...Object.keys(base),...Object.keys(variant)])]
+          .reduce((sum,move)=>sum+Math.abs((base[move]??0)-(variant[move]??0)),0);
+        if (shift > strongestShift) {
+          strongestShift = shift;
+          featuredWhatIf = {month:frame.month,id};
+        }
+      }
+      publicSamples[frame.month] = exported;
+      whatIfIds[frame.month] = Object.keys(exported);
+    }
     minimumPopulation = Math.min(minimumPopulation, residents.size);
     await write('replay/' + path, content);
   }
@@ -80,7 +126,9 @@ export async function buildReplay(source, output, epoch = Date.now()) {
   for (const {simId} of archive.pastResidents) observedResidents.add(simId);
   for (const id of observedResidents) assert(Object.hasOwn(archive.lifetimes, id), 'Missing life for ' + id);
   await write('replay/lifetime.json.gz', lifetime);
-  await write('replay/manifest.json', JSON.stringify({version, model, population, months, published, firstMonth, decisions, latest, epoch}));
+  if (whatIfCount) await write('replay/what-ifs.json.gz', gzipSync(JSON.stringify(publicSamples)));
+  await write('replay/manifest.json', JSON.stringify({version, model, population, months, published, firstMonth,
+    decisions, latest, epoch, ...(whatIfCount ? {whatIfIds, featuredWhatIf} : {})}));
 
   await mkdir(join(output, 'art'));
   for (const name of (await readdir(new URL('art/', assets))).sort()) {
@@ -91,7 +139,7 @@ export async function buildReplay(source, output, epoch = Date.now()) {
   assert(html.includes('data-replay'), 'Missing replay entry point');
   await write('index.html', html);
   return {model, epoch, months, population, minimumPopulation, decisions:recorded, fallbacks:0, invalidDecisions,
-    lifetimeHistories:Object.keys(archive.lifetimes).length, recordingSha256:recording.digest('hex'), bundleSha256:digest.digest('hex')};
+    lifetimeHistories:Object.keys(archive.lifetimes).length, whatIfCount, recordingSha256:recording.digest('hex'), bundleSha256:digest.digest('hex')};
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {

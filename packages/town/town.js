@@ -401,18 +401,18 @@ window.addEventListener('hashchange',showLinkedDecision);
 
 function decisionReplay(record,model,heuristic){
   const details=element('details',null,'decision-replay');
-  const summary=element('summary','Model vs. heuristic');
+  const summary=element('summary','Decision model vs. rules baseline');
   summary.dataset.focusKey=record.month===undefined?'current-replay':'replay-'+record.month;
   details.open=record.month===undefined&&replayOpen;
   const moves=Object.keys(model.odds);
   const oddsChanged=moves.some(move=>Math.abs(model.odds[move]-heuristic.odds[move])>1e-9);
-  const takeaway=model.move!==heuristic.move?'The same draw sampled different moves.'
-    :oddsChanged?'The odds changed. The same draw sampled the same move.'
-    :'Both used the same odds and sampled the same move.';
+  const takeaway=model.move!==heuristic.move?'The model and the baseline picked different moves.'
+    :oddsChanged?'Both picked the same move, with different odds.'
+    :'Both assigned the same odds and picked the same move.';
   const table=element('table',null,'mix-table');
   table.append(element('caption','Sampling odds'));
   const heading=table.createTHead().insertRow();
-  for(const name of ['Move','Model','Heuristic']){
+  for(const name of ['Move',decisionSource(record.decision),'Hand-written rules']){
     const column=element('th',name);
     column.scope='col';
     heading.append(column);
@@ -431,9 +431,9 @@ function decisionReplay(record,model,heuristic){
     }
   }
   details.append(summary,element('p',takeaway,'replay-result'),statGrid([
-    ['Model sampled',moveName(model.move)],
-    ['Heuristic would sample',moveName(heuristic.move)],
-  ]),element('p','Both use the same resident state, legal moves, discipline adjustment and random draw. Only the model’s sampled move went to the rules check.'),table);
+    ['Model pick',moveName(model.move)],
+    ['Rules baseline pick',moveName(heuristic.move)],
+  ]),element('p','The baseline is a set of hand-written rules. Both score the same situation and available moves, then use the same adjustment for discipline and the same random draw. The model pick went to the town’s rules check. The baseline pick is shown for comparison.'),table);
   return details;
 }
 
@@ -479,13 +479,17 @@ function appendDecisionEvidence(details,record,residentId=record.id){
   function updateProbe(available){
     if(probe&&Boolean(available)===probe.matches('.counterfactual'))return;
     const next=available?probePanel(residentId,record.month??frame.month,record.month??'current')
-      :element('p','Counterfactual inputs are unavailable for this decision.');
+      :element('p',isReplay?'No saved what-if for this decision.':'No what-if inputs are available for this decision.');
     if(probe){
       const hadFocus=probe.contains(document.activeElement);
       probe.replaceWith(next);
       if(hadFocus)details.querySelector(':scope > summary').focus({preventScroll:true});
     }else details.append(next);
     probe=next;
+    if(available&&isReplay&&details.closest('dialog')&&new URLSearchParams(location.search).has('whatif')){
+      probe.open=true;
+      probe.querySelector('button').click();
+    }
   }
   updateProbe(record.hasProbe);
   return updateProbe;
@@ -493,15 +497,15 @@ function appendDecisionEvidence(details,record,residentId=record.id){
 
 function probePanel(id,month,focusMonth){
   const details=element('details',null,'decision-details counterfactual');
-  const summary=element('summary','What changes the odds?');
+  const summary=element('summary','What if the resident had twice the cash?');
   summary.dataset.focusKey='probe-'+focusMonth;
-  const button=element('button','Try twice the coin');
+  const button=element('button',isReplay?'Show saved comparison':'Compare with twice the cash');
   const result=element('div',null,'probe-result');
   result.setAttribute('aria-live','polite');
-  details.append(summary,element('p','Change the coin on hand before this decision. The comparison recomputes available moves and raw odds.'),button,result);
+  details.append(summary,element('p','The same decision source scores the original situation and a version with twice the cash on hand. See how the available moves and odds change.'),button,result);
   button.onclick=async()=>{
     button.disabled=true;
-    result.replaceChildren(element('p','Calculating comparison…'));
+    result.replaceChildren(element('p',isReplay?'Loading saved comparison…':'Calculating comparison…'));
     try{
       const response=await townFetch('/api/town/probe/'+encodeURIComponent(id)+'/'+month);
       if(!response.ok)throw Error();
@@ -513,8 +517,8 @@ function probePanel(id,month,focusMonth){
         result.replaceChildren(element('p',message));
         return;
       }
-      result.replaceChildren(element('p',probe.label+' · '+decisionSource(probe)),statGrid([
-        ['Recorded coin',knownMoney(probe.beforeCoin)],['With twice the coin',knownMoney(probe.afterCoin)],
+      result.replaceChildren(element('p',(isReplay?'Saved what-if · ':'Live what-if · ')+probe.label+' · '+decisionSource(probe)),statGrid([
+        ['Original cash',knownMoney(probe.beforeCoin)],['Twice the cash',knownMoney(probe.afterCoin)],
       ]));
       if(probe.movesAdded.length)result.append(element('p','New offers · '+probe.movesAdded.map(moveName).join(', ')));
       if(probe.movesRemoved.length)result.append(element('p','Offers removed · '+probe.movesRemoved.map(moveName).join(', ')));
@@ -527,8 +531,8 @@ function probePanel(id,month,focusMonth){
         const after=Object.hasOwn(probe.variant,move)?percent(probe.variant[move]):'Not offered';
         odds.append(element('dt',moveName(move)),element('dd',before+' → '+after));
       }
-      result.append(element('h3','Recorded → variant raw odds'),odds);
-      result.append(element('p','This comparison does not execute a move or change the town.'));
+      result.append(element('h3','Raw odds: original cash → twice the cash'),odds);
+      result.append(element('p','The original decision stays in the town’s history. The changed odds are for comparison.'));
     }catch{
       result.replaceChildren(element('p','Comparison unavailable. Try again.'));
     }finally{

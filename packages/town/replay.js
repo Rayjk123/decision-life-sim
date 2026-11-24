@@ -13,7 +13,7 @@ const manifest = fetch(new URL('manifest.json', dataDir)).then(response => {
   return response.json();
 });
 const cache = new Map();
-let archive;
+let archive, whatIfArchive;
 
 async function readGzip(path) {
   const response = await fetch(new URL(path, dataDir));
@@ -96,16 +96,30 @@ export async function replayFetch(path, {signal} = {}) {
     const position = 'Month ' + (time.month - m.firstMonth + 1) + ' of ' + m.published.toLocaleString();
     const status = document.getElementById('replay-position');
     if (status.textContent !== position) status.textContent = position;
-    return Response.json({...frame, ...time});
+    const probeIds = new Set(m.whatIfIds?.[time.month]);
+    const sims = probeIds.size ? frame.sims.map(sim=>({...sim,hasProbe:probeIds.has(sim.id)})) : frame.sims;
+    return Response.json({...frame, ...time, sims});
   }
-  if (kind === 'probe') return Response.json({status: 'source-unavailable'});
+  if (kind === 'probe') {
+    const id = decodeURIComponent(first);
+    const month = Number(second);
+    if (!m.whatIfIds?.[month]?.includes(id)) return Response.json({status:'unavailable'});
+    whatIfArchive ??= readGzip('what-ifs.json.gz').catch(error => { whatIfArchive=undefined; throw error; });
+    const [saved,{frame,rows}] = await Promise.all([whatIfArchive,frameAt(m,month)]);
+    const record = rows.find(row=>row.id===id);
+    const sample = saved[month]?.[id];
+    if (!sample || !record?.probabilities) return Response.json({status:'unavailable'});
+    return Response.json({status:'ready',month,label:frame.label,provider:record.decision.provider,
+      model:record.decision.model,base:record.probabilities,...sample});
+  }
   const viewedMonth = Number(route.searchParams.get('through')) || time.month;
   if (kind === 'history') {
     const entries = await windowAt(m, viewedMonth);
     const id = decodeURIComponent(first);
     const months = entries.flatMap(({frame, rows}) => {
       const row = rows.find(entry => entry.id === id);
-      return row ? [{...row, month: frame.month, label: frame.label, name: frame.sims.find(sim => sim.id === id)?.name, hasProbe: false}] : [];
+      return row ? [{...row, month: frame.month, label: frame.label, name: frame.sims.find(sim => sim.id === id)?.name,
+        hasProbe: m.whatIfIds?.[frame.month]?.includes(id) ?? false}] : [];
     });
     signal?.throwIfAborted();
     return Response.json({months});
@@ -148,11 +162,29 @@ manifest.then(m => {
   const year = document.getElementById('replay-year');
   const month = document.getElementById('replay-month');
   const current = replayTime(m).month;
-  for (let n = yearOf(m.firstMonth); n <= yearOf(m.firstMonth + m.published - 1); n++) {
+  const last = m.firstMonth + m.published - 1;
+  for (let n = yearOf(m.firstMonth); n <= yearOf(last); n++) {
     year.add(new Option('Year ' + n, n, false, n === yearOf(current)));
   }
-  abbreviations.forEach((name, index) => month.add(new Option(name, index + 1, false, index === (current - 1) % 12)));
+  function showAvailableMonths(preferred) {
+    month.replaceChildren();
+    abbreviations.forEach((name, index) => {
+      const absolute = (Number(year.value)-1)*12+index+1;
+      if (absolute>=m.firstMonth && absolute<=last) {
+        month.add(new Option(name,index+1,false,index+1===preferred));
+      }
+    });
+  }
+  showAvailableMonths((current-1)%12+1);
+  year.addEventListener('change',()=>showAvailableMonths(Number(month.value)));
   document.getElementById('shared-replay').hidden = pinned === null;
+  const feature = m.featuredWhatIf;
+  if (feature) {
+    const link = document.getElementById('featured-what-if');
+    const month = feature.month;
+    link.href = '?year='+yearOf(month)+'&part='+((month-1)%12+1)+'&whatif=1#decision/'+encodeURIComponent(feature.id)+'/'+month;
+    link.hidden = false;
+  }
 }).catch(() => {
   document.querySelector('.replay-nav').hidden = false;
   document.getElementById('replay-position').textContent = 'Replay unavailable';

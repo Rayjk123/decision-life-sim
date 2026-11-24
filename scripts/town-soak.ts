@@ -122,7 +122,7 @@ try {
       await page.evaluate(hash => { location.hash = hash; }, link);
       const evidence = page.getByRole('dialog');
       await evidence.getByText('Heuristic fallback', { exact: true }).waitFor();
-      assert.equal(await evidence.getByText('Model vs. heuristic', { exact: true }).count(), 0);
+      assert.equal(await evidence.getByText('Decision model vs. rules baseline', { exact: true }).count(), 0);
       await evidence.getByRole('button', { name: 'Close' }).click();
     }
     const timeline = await town.residentHistory(frame.sims.find(sim => sim.move)!.id);
@@ -139,7 +139,7 @@ try {
   await evidence.getByText('Saved evidence from a shared link.', { exact: false }).waitFor();
   await evidence.getByRole('heading', { name: followed.name + '’s decision' }).waitFor();
   await evidence.getByText('Recorded outcome', { exact: true }).waitFor();
-  await evidence.getByText('Model vs. heuristic', { exact: true }).waitFor();
+  await evidence.getByText('Decision model vs. rules baseline', { exact: true }).waitFor();
   assert.deepEqual(errors, []);
   console.log('Town soak passed with 1,000 residents at start, 17 month changes, and post-GC heap ' +
     (early / 2 ** 20).toFixed(1) + ' → ' + (late / 2 ** 20).toFixed(1) + ' MiB');

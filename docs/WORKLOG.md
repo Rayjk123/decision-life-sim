@@ -7,6 +7,11 @@ nav_order: 4
 
 Newest session first. Each entry: what was done, the current state, and the next steps, so work can resume after a break or a context reset.
 
+## Maple Hollow · saved E07m what-ifs
+
+- Labeled the recorded decision, hand-written rules baseline, and same-model cash what-if separately.
+- Generated 300 E07m variants across the three months with retained model inputs. The 61-month E07m excerpt serves them as static data. The public build holds odds and offer changes, and the verification journey checks both balances and probabilities.
+
 ## Verification · recorded replay release
 
 - Promoted the static replay preview into a reproducible build and added a browser gate to CI. The gate rejects a corrupt fixture, checks a 503 and recovery at rollover, and attaches evidence for desktop, phone, dated decisions, and lifetime history.

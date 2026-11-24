@@ -27,6 +27,7 @@ let server, browser, context, page;
 const journey = {
   districts:'Open the replay and inspect four districts through the published UI',
   evidence:'Match the final month’s resident, outcome, odds and balances to the recording',
+  whatIf:'Open the saved same-model what-if and match both balances and odds',
   recovery:'Roll over to the first month after a failed download, retaining the last good frame',
   phone:'Use the phone layout and confirm static-only requests with private data excluded',
 };
@@ -71,6 +72,15 @@ async function fixture(directory) {
     await writeFile(join(directory,monthFile(i+1)),gzipSync(JSON.stringify({frame,rows})));
   }
   // Give one demo resident a completed life in the archive so this fixture covers the past-resident browser.
+  const example = saved.current.sims.find(sim=>sim.probe?.modelRequest && sim.decision);
+  assert(example,'Fixture is missing a saved probe');
+  const {heuristicOdds,beforeCoin,afterCoin,offered}=example.probe;
+  const base=example.decision.offered;
+  const data={beforeCoin,afterCoin,variant:heuristicOdds,movesAdded:offered.filter(move=>!base.includes(move)),
+    movesRemoved:base.filter(move=>!offered.includes(move))};
+  await writeFile(join(directory,'what-ifs.json.gz'),gzipSync(JSON.stringify({
+    model,samples:{[saved.current.month]:{[example.id]:data}},
+  })));
   const resident = saved.current.sims[0];
   const pastResidents = [{simId:resident.id, name:resident.name, ageAtDeath:resident.age,
     diedMonth:saved.current.month, finalNetWorth:resident.nw}];
@@ -190,7 +200,9 @@ try {
   await check(journey.evidence, async () => {
     const target=date(lastMonth);
     await page.getByLabel('Simulation year').selectOption(target.year);
-    await page.getByLabel('Simulation month').selectOption(target.part);
+    const months = page.getByLabel('Simulation month');
+    assert.equal(await months.locator('option').last().getAttribute('value'),target.part);
+    await months.selectOption(target.part);
     await page.getByRole('button',{name:'Go',exact:true}).click();
     await page.locator('#replay-position').getByText('Month '+manifest.published+' of '+manifest.published.toLocaleString(),{exact:true}).waitFor();
     await page.getByRole('button',{name:'Technical view',exact:true}).click();
@@ -218,6 +230,10 @@ try {
     }
     await link.click();
     await verifyDecision();
+    const baseline=dialog.locator('.decision-replay');
+    await baseline.getByText('Decision model vs. rules baseline',{exact:true}).click();
+    await baseline.getByText('Rules baseline pick',{exact:true}).waitFor();
+    await baseline.getByRole('columnheader',{name:'Hand-written rules'}).waitFor();
     await page.screenshot({path:join(evidence,'decision.png'),animations:'disabled'});
     await page.keyboard.press('Escape');
     await world.getByText('Decision mix by personality',{exact:true}).click();
@@ -237,6 +253,27 @@ try {
     await page.goto(base+'/?'+beginning+decisionHref);
     await verifyDecision();
   }, 'deep-link.png');
+
+  if (report.bundle.whatIfCount) await check(journey.whatIf, async () => {
+    await page.keyboard.press('Escape');
+    await page.getByRole('link',{name:'Try a saved what-if'}).click();
+    const panel=page.getByRole('dialog').locator('.counterfactual');
+    await panel.getByRole('heading',{name:'Raw odds: original cash → twice the cash'}).waitFor();
+    const {id,month}=manifest.featuredWhatIf;
+    assert(page.url().endsWith('#decision/'+id+'/'+month));
+    const archive=JSON.parse(gunzipSync(await readFile(join(site,'replay','what-ifs.json.gz'))));
+    const sample=archive[month][id];
+    const frame=JSON.parse(gunzipSync(await readFile(join(site,'replay',monthFile(month-firstMonth+1))))).frame;
+    const recorded=frame.sims.find(sim=>sim.id===id);
+    await panel.getByText(new RegExp('^Saved what-if .*'+manifest.model+'$')).waitFor();
+    await visibleValue(term(panel,'Original cash'),crowns(sample.beforeCoin));
+    await visibleValue(term(panel,'Twice the cash'),crowns(sample.afterCoin));
+    const fmt=value=>value===undefined?'Not offered':(100*value).toFixed(1)+'%';
+    for (const move of new Set([...Object.keys(recorded.probabilities),...Object.keys(sample.variant)])) {
+      await visibleValue(term(panel,moveLabel(move)),fmt(recorded.probabilities[move])+' → '+fmt(sample.variant[move]));
+    }
+    assert(dataRequests.some(url=>url.pathname==='/replay/what-ifs.json.gz'));
+  }, 'saved-what-if.png');
 
   await check(journey.recovery, async () => {
     const replay=await context.newPage();
@@ -281,6 +318,7 @@ try {
   report.error=error.message;
   if (openingBrowser) report.result='BLOCKED';
   for (const name of Object.values(journey)) {
+    if (name===journey.whatIf && !report.bundle?.whatIfCount) continue;
     if (!report.checks.some(step=>step.name===name)) report.checks.push({name,result:'BLOCKED'});
   }
   if (page && !page.isClosed()) await page.screenshot({path:join(evidence,'failure.png')}).catch(()=>{});
@@ -301,7 +339,7 @@ try {
       bundle.months.toLocaleString()+' months · population '+bundle.minimumPopulation+'–'+bundle.population+' · '+
       bundle.decisions.toLocaleString()+' decisions from '+bundle.model+' · '+bundle.fallbacks+' fallbacks · '+
       bundle.lifetimeHistories.toLocaleString()+' lifetime histories.',
-      'Rules check rejected '+bundle.invalidDecisions.toLocaleString()+' sampled moves.',
+      'Rules check rejected '+bundle.invalidDecisions.toLocaleString()+' sampled moves. '+bundle.whatIfCount+' saved what-ifs.',
       'Recording SHA-256 `'+bundle.recordingSha256+'`. Replay epoch `'+bundle.epoch+'`.']:[]),
     '', '| Result | Check | Time | Evidence |','|---|---|---:|---|',...rows,
     '', ...(report.error?[report.error.split('\n')[0], '', 'Full diagnostics are in [report.json](./report.json).']:[]),

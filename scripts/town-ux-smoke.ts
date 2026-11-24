@@ -183,8 +183,8 @@ async function verifyViewport(page: Page, url: string, frame: Awaited<ReturnType
     const heuristic = resident.decision?.heuristicReplay;
     assert(recorded && heuristic);
     const replay = evidence.locator('.decision-replay');
-    await replay.getByText('Model vs. heuristic', { exact: true }).click();
-    await replay.getByText('Heuristic would sample', { exact: true }).waitFor();
+    await replay.getByText('Decision model vs. rules baseline', { exact: true }).click();
+    await replay.getByText('Rules baseline pick', { exact: true }).waitFor();
     const rows = replay.locator('tbody tr');
     const moves = Object.keys(recorded.odds);
     assert.equal(await rows.count(), moves.length);
@@ -195,14 +195,14 @@ async function verifyViewport(page: Page, url: string, frame: Awaited<ReturnType
     }
     const timelineEvidence = current.locator('.past-decision').filter({ hasText: 'Decision evidence' });
     await timelineEvidence.getByText('Decision evidence', { exact: true }).click();
-    await timelineEvidence.getByText('Model vs. heuristic', { exact: true }).click();
+    await timelineEvidence.getByText('Decision model vs. rules baseline', { exact: true }).click();
     await timelineEvidence.getByRole('table', { name: 'Sampling odds' }).waitFor();
   } else {
-    assert.equal(await evidence.getByText('Model vs. heuristic', { exact: true }).count(), 0);
+    assert.equal(await evidence.getByText('Decision model vs. rules baseline', { exact: true }).count(), 0);
   }
-  await evidence.getByText('What changes the odds?', { exact: true }).click();
+  await evidence.getByText('What if the resident had twice the cash?', { exact: true }).click();
   const response = page.waitForResponse(r => r.url() === `${url}/api/town/probe/${resident.id}/${frame.month}`);
-  await evidence.getByRole('button', { name: 'Try twice the coin' }).click();
+  await evidence.getByRole('button', { name: 'Compare with twice the cash' }).click();
   const probe = await (await response).json();
   assert.equal(probe.status, 'ready');
   assert.equal(probe.afterCoin, 2 * probe.beforeCoin);
@@ -212,7 +212,7 @@ async function verifyViewport(page: Page, url: string, frame: Awaited<ReturnType
   const variant = Object.values(probe.variant) as number[];
   assert(variant.length > 0 && variant.every(weight => Number.isFinite(weight) && weight >= 0));
   assert(Math.abs(variant.reduce((sum, weight) => sum + weight, 0) - 1) < 1e-8, 'The variant odds should sum to one');
-  await evidence.getByText('With twice the coin', { exact: true }).waitFor();
+  await evidence.getByText('Twice the cash', { exact: true }).waitFor();
 
   await page.getByRole('button', { name: 'Technical view', exact: true }).click();
   const world = page.locator('#world-live');

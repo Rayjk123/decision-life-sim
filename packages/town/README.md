@@ -30,6 +30,14 @@ The live check uses a 12-resident town. It requires a recorded decision and a do
 
 Use `npm run town:replay:verify` for the static browser fixture. For a recorded world, pass `--source <run-dir> --site <new-site-dir> --evidence <new-evidence-dir>` after npm's `--`. The report captures the bundle digest, data counts, screenshots, and a trace on failure. Serve the resulting site directory with a static origin. See the [verification case study](../../docs/verification.md).
 
+A replay can include same-model what-ifs. When a saved comparison is available, **What if the resident had twice the cash?** shows the original and modified raw odds. **Decision model vs. rules baseline** uses the same decision situation and draw with two scoring methods. **Try a saved what-if** opens a featured example on the replay bar.
+
+For the retained E07m recording, export eligible samples from the private checkpoint into a new replay input directory. The exporter accepts a limit per retained month. The static builder publishes the odds and moved offers. Model requests and the private checkpoint stay local.
+
+```sh
+DECISION_URL=http://<desktop-host>:8010 node --import tsx scripts/town-export-e07-what-ifs.mjs <recording> <new-directory> 100
+```
+
 ## Host a shared town
 
 Run `bash packages/town/deploy/aws.sh` from an AWS profile with CloudFormation, CloudFront, API Gateway, Lambda, IAM, and S3 deployment access. It prints a public HTTPS URL. The stack stores the private checkpoint in S3, writes with an ETag precondition, and retains the checkpoint bucket on stack deletion. The deployment artifacts have a separate private bucket. CloudFront serves the static app from a private S3 bucket. Only the town API reaches Lambda, through API Gateway with a best-effort throttle of 5 requests per second and a burst of 10. Static delivery and API requests are metered. This throttle limits downstream work and is not a hard billing cap.
