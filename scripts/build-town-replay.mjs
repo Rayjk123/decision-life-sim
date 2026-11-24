@@ -10,7 +10,7 @@ export const monthFile = sequence => 'months/' + String(sequence).padStart(4, '0
 
 export async function buildReplay(source, output, epoch = Date.now()) {
   const manifest = JSON.parse(await readFile(join(source, 'manifest.json'), 'utf8'));
-  const {version, model, population, months, published, firstMonth, decisions, latest} = manifest;
+  const {version, model, population, months, published, firstMonth, decisions, latest, whatIfs} = manifest;
   assert.equal(version, 1, 'Unsupported replay version');
   assert(typeof model === 'string' && model.trim(), 'Replay needs a model name');
   assert(Number.isSafeInteger(epoch) && epoch >= 0, 'Invalid replay epoch');
@@ -93,32 +93,56 @@ export async function buildReplay(source, output, epoch = Date.now()) {
         const recorded = residents.get(id);
         const location = path+' · '+id;
         assert(recorded?.decision?.model === model && recorded.probabilities, location+': missing matching decision');
-        const {beforeCoin,afterCoin,variant,movesAdded,movesRemoved} = probe;
-        assert(Number.isSafeInteger(beforeCoin) && beforeCoin > 0 && afterCoin === 2*beforeCoin,
-          location+': invalid double-coin balances');
+        const cases = Array.isArray(probe) ? probe : [{
+          id:'double_coin',facts:[{label:'Cash on hand',before:probe.beforeCoin,after:probe.afterCoin,format:'money'}],
+          variant:probe.variant,movesAdded:probe.movesAdded,movesRemoved:probe.movesRemoved,
+        }];
+        const kinds = cases.map(choice=>choice.id);
+        assert(cases.length && new Set(kinds).size === cases.length, location+': missing or repeated what-if types');
         const base = recorded.probabilities;
-        const weights = Object.values(variant);
-        assert(weights.every(p=>Number.isFinite(p) && p>=0 && p<=1)
-          && Math.abs(weights.reduce((sum,p)=>sum+p,0)-1)<1e-6, location+': invalid what-if odds');
-        assert.deepEqual([...movesAdded].sort(),Object.keys(variant).filter(move=>!Object.hasOwn(base,move)).sort(),
-          location+': mismatched new options');
-        assert.deepEqual([...movesRemoved].sort(),Object.keys(base).filter(move=>!Object.hasOwn(variant,move)).sort(),
-          location+': mismatched removed options');
-        exported[id] = {beforeCoin,afterCoin,variant,movesAdded,movesRemoved};
-        whatIfCount++;
-        const shift = [...new Set([...Object.keys(base),...Object.keys(variant)])]
-          .reduce((sum,move)=>sum+Math.abs((base[move]??0)-(variant[move]??0)),0);
-        if (shift > strongestShift) {
-          strongestShift = shift;
-          featuredWhatIf = {month:frame.month,id};
-        }
+        exported[id] = cases.map(choice=>{
+          const {id:kind,facts,variant,movesAdded,movesRemoved} = choice;
+          assert(['double_coin','raise','crash'].includes(kind), location+': unknown what-if type');
+          const valid = format => facts.every(fact=>fact.format===format);
+          if (kind==='crash') {
+            assert(facts.length===2 && facts[0].format==='percent' && facts[1].format==='text'
+              && Number.isFinite(facts[0].before) && facts[0].after===-.12
+              && typeof facts[1].before==='string' && facts[1].after==='weak', location+': invalid crash inputs');
+          } else {
+            const input=facts[0];
+            assert(facts.length===1 && valid('money') && Number.isSafeInteger(input.before) && input.before>0
+              && input.after===Math.round(input.before*(kind==='raise'?1.2:2)), location+': invalid what-if balances');
+          }
+          assert(facts.every(fact=>typeof fact.label==='string' && fact.label.length>0),location+': missing input labels');
+          const weights = Object.values(variant);
+          assert(weights.every(p=>Number.isFinite(p) && p>=0 && p<=1)
+            && Math.abs(weights.reduce((sum,p)=>sum+p,0)-1)<1e-6, location+': invalid what-if odds');
+          assert.deepEqual([...movesAdded].sort(),Object.keys(variant).filter(move=>!Object.hasOwn(base,move)).sort(),
+            location+': mismatched new options');
+          assert.deepEqual([...movesRemoved].sort(),Object.keys(base).filter(move=>!Object.hasOwn(variant,move)).sort(),
+            location+': mismatched removed options');
+          whatIfCount++;
+          const shift = [...new Set([...Object.keys(base),...Object.keys(variant)])]
+            .reduce((sum,move)=>sum+Math.abs((base[move]??0)-(variant[move]??0)),0);
+          if (shift > strongestShift) {
+            strongestShift = shift;
+            featuredWhatIf = {month:frame.month,id,caseId:kind};
+          }
+          return {id:kind,facts:facts.map(({label,before,after,format})=>({label,before,after,format})),
+            variant,movesAdded,movesRemoved};
+        });
+        if (whatIfs!==undefined) assert.deepEqual([...kinds].sort(),['crash','double_coin','raise'],
+          location+': required what-if types are missing');
       }
       publicSamples[frame.month] = exported;
       whatIfIds[frame.month] = Object.keys(exported);
     }
+    if (whatIfs!==undefined) assert.equal(whatIfIds[frame.month]?.length,1,
+      path+': expected all three what-ifs for one featured decision');
     minimumPopulation = Math.min(minimumPopulation, residents.size);
     await write('replay/' + path, content);
   }
+  if (whatIfs!==undefined) assert.equal(whatIfCount,whatIfs,'What-if count differs from the manifest');
   assert.equal(recorded, decisions, 'Decision count differs from the manifest');
   const lifetime = await readFile(join(source, 'lifetime.json.gz'));
   const archive = JSON.parse(gunzipSync(lifetime));
@@ -139,7 +163,7 @@ export async function buildReplay(source, output, epoch = Date.now()) {
   assert(html.includes('data-replay'), 'Missing replay entry point');
   await write('index.html', html);
   return {model, epoch, months, population, minimumPopulation, decisions:recorded, fallbacks:0, invalidDecisions,
-    lifetimeHistories:Object.keys(archive.lifetimes).length, whatIfCount, recordingSha256:recording.digest('hex'), bundleSha256:digest.digest('hex')};
+    lifetimeHistories:Object.keys(archive.lifetimes).length, whatIfCount, whatIfMonths:Object.keys(whatIfIds).length, recordingSha256:recording.digest('hex'), bundleSha256:digest.digest('hex')};
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {

@@ -27,7 +27,7 @@ let server, browser, context, page;
 const journey = {
   districts:'Open the replay and inspect four districts through the published UI',
   evidence:'Match the final month’s resident, outcome, odds and balances to the recording',
-  whatIf:'Open the saved same-model what-if and match both balances and odds',
+  whatIf:'Switch between saved same-model what-ifs and check their inputs and odds',
   recovery:'Roll over to the first month after a failed download, retaining the last good frame',
   phone:'Use the phone layout and confirm static-only requests with private data excluded',
 };
@@ -56,6 +56,7 @@ async function fixture(directory) {
     return {...await heuristicDecider.decide(request), provider:'kev', model};
   }};
   const population = 32, months = 3;
+  const samples={};
   let saved, firstMonth, decisions = 0;
   const town = sharedWorld({
     async load() { return saved ? {value:saved, version:'fixture'} : null; },
@@ -70,23 +71,29 @@ async function fixture(directory) {
     decisions += frame.sims.filter(sim => sim.decision?.provider === 'kev').length;
     const rows = saved.current.sims.map(({probe,...row}) => row);
     await writeFile(join(directory,monthFile(i+1)),gzipSync(JSON.stringify({frame,rows})));
+    const example = saved.current.sims.find(sim=>sim.probe?.modelRequest && sim.decision);
+    assert(example,'Fixture is missing a saved probe');
+    const {heuristicOdds,beforeCoin,afterCoin,offered}=example.probe;
+    const base=example.decision.offered;
+    samples[frame.month]={[example.id]:[
+      {id:'double_coin',facts:[{label:'Cash on hand',before:beforeCoin,after:afterCoin,format:'money'}],
+        variant:heuristicOdds,movesAdded:offered.filter(move=>!base.includes(move)),
+        movesRemoved:base.filter(move=>!offered.includes(move))},
+      {id:'raise',facts:[{label:'Annual pay',before:100_000,after:120_000,format:'money'}],
+        variant:example.probabilities,movesAdded:[],movesRemoved:[]},
+      {id:'crash',facts:[{label:'Guild Fund change',before:frame.change,after:-.12,format:'percent'},
+        {label:'Jobs outlook',before:'steady',after:'weak',format:'text'}],
+        variant:example.probabilities,movesAdded:[],movesRemoved:[]},
+    ]};
   }
-  // Give one demo resident a completed life in the archive so this fixture covers the past-resident browser.
-  const example = saved.current.sims.find(sim=>sim.probe?.modelRequest && sim.decision);
-  assert(example,'Fixture is missing a saved probe');
-  const {heuristicOdds,beforeCoin,afterCoin,offered}=example.probe;
-  const base=example.decision.offered;
-  const data={beforeCoin,afterCoin,variant:heuristicOdds,movesAdded:offered.filter(move=>!base.includes(move)),
-    movesRemoved:base.filter(move=>!offered.includes(move))};
-  await writeFile(join(directory,'what-ifs.json.gz'),gzipSync(JSON.stringify({
-    model,samples:{[saved.current.month]:{[example.id]:data}},
-  })));
+  await writeFile(join(directory,'what-ifs.json.gz'),gzipSync(JSON.stringify({model,samples})));
+  // Give the fixture a completed life so the browser can exercise the archive.
   const resident = saved.current.sims[0];
   const pastResidents = [{simId:resident.id, name:resident.name, ageAtDeath:resident.age,
     diedMonth:saved.current.month, finalNetWorth:resident.nw}];
   await writeFile(join(directory,'lifetime.json.gz'),gzipSync(JSON.stringify({lifetimes:saved.lifetimes,pastResidents})));
   await writeFile(join(directory,'manifest.json'),JSON.stringify({version:1, model, population, months,
-    published:months, firstMonth, decisions, latest:monthFile(months)}));
+    published:months, firstMonth, decisions, whatIfs:months*3, latest:monthFile(months)}));
 }
 
 async function serve(site) {
@@ -153,6 +160,15 @@ try {
     original.probabilities[option]=original.probabilities[option] === 0 ? 1 : 0;
     await writeFile(path,gzipSync(JSON.stringify(payload)));
     await assert.rejects(buildReplay(fixtureSource,join(temp,'bad-odds'),epoch),/disagree on probabilities/);
+  });
+  await check('Reject a required what-if that is missing from a month',async () => {
+    const clean=join(temp,'missing-variant');
+    await fixture(clean);
+    const path=join(clean,'what-ifs.json.gz');
+    const payload=JSON.parse(gunzipSync(await readFile(path)));
+    Object.values(Object.values(payload.samples)[0])[0].pop();
+    await writeFile(path,gzipSync(JSON.stringify(payload)));
+    await assert.rejects(buildReplay(clean,join(temp,'missing-variant-site'),epoch),/required what-if types are missing/);
   });
   openingBrowser=true;
   const base=await serve(site);
@@ -258,19 +274,31 @@ try {
     await page.keyboard.press('Escape');
     await page.getByRole('link',{name:'Try a saved what-if'}).click();
     const panel=page.getByRole('dialog').locator('.counterfactual');
-    await panel.getByRole('heading',{name:'Raw odds: original cash → twice the cash'}).waitFor();
-    const {id,month}=manifest.featuredWhatIf;
+    await panel.getByRole('heading',{name:'Raw odds: original → what-if'}).waitFor();
+    const currentId=manifest.whatIfIds[firstMonth]?.[0];
+    const {id,month}=currentId?{id:currentId,month:firstMonth}:manifest.featuredWhatIf;
     assert(page.url().endsWith('#decision/'+id+'/'+month));
     const archive=JSON.parse(gunzipSync(await readFile(join(site,'replay','what-ifs.json.gz'))));
-    const sample=archive[month][id];
+    const cases=archive[month][id];
     const frame=JSON.parse(gunzipSync(await readFile(join(site,'replay',monthFile(month-firstMonth+1))))).frame;
     const recorded=frame.sims.find(sim=>sim.id===id);
     await panel.getByText(new RegExp('^Saved what-if .*'+manifest.model+'$')).waitFor();
-    await visibleValue(term(panel,'Original cash'),crowns(sample.beforeCoin));
-    await visibleValue(term(panel,'Twice the cash'),crowns(sample.afterCoin));
-    const fmt=value=>value===undefined?'Not offered':(100*value).toFixed(1)+'%';
-    for (const move of new Set([...Object.keys(recorded.probabilities),...Object.keys(sample.variant)])) {
-      await visibleValue(term(panel,moveLabel(move)),fmt(recorded.probabilities[move])+' → '+fmt(sample.variant[move]));
+    const picker=panel.getByLabel('What-if scenario');
+    const probability=value=>(100*value).toFixed(1)+'%';
+    const fmt=value=>value===undefined?'Not offered':probability(value);
+    if(cases.length>1) assert.equal(await picker.locator('option').count(),cases.length);
+    for(const sample of cases){
+      if(cases.length>1) await picker.selectOption(sample.id);
+      const changed=panel.locator('.what-if-inputs');
+      for(const {label,before,after,format} of sample.facts){
+        const show=value=>format==='money'?crowns(value):format==='percent'
+          ?probability(value):value.replace(/\b\w/g,letter=>letter.toUpperCase());
+        await visibleValue(term(changed,label),show(before)+' → '+show(after));
+      }
+      const odds=panel.locator('.what-if-odds');
+      for(const move of new Set([...Object.keys(recorded.probabilities),...Object.keys(sample.variant)])){
+        await visibleValue(term(odds,moveLabel(move)),fmt(recorded.probabilities[move])+' → '+fmt(sample.variant[move]));
+      }
     }
     assert(dataRequests.some(url=>url.pathname==='/replay/what-ifs.json.gz'));
   }, 'saved-what-if.png');
@@ -339,7 +367,7 @@ try {
       bundle.months.toLocaleString()+' months · population '+bundle.minimumPopulation+'–'+bundle.population+' · '+
       bundle.decisions.toLocaleString()+' decisions from '+bundle.model+' · '+bundle.fallbacks+' fallbacks · '+
       bundle.lifetimeHistories.toLocaleString()+' lifetime histories.',
-      'Rules check rejected '+bundle.invalidDecisions.toLocaleString()+' sampled moves. '+bundle.whatIfCount+' saved what-ifs.',
+      'Rules check rejected '+bundle.invalidDecisions.toLocaleString()+' sampled moves. '+bundle.whatIfCount+' saved what-ifs across '+bundle.whatIfMonths+' months.',
       'Recording SHA-256 `'+bundle.recordingSha256+'`. Replay epoch `'+bundle.epoch+'`.']:[]),
     '', '| Result | Check | Time | Evidence |','|---|---|---:|---|',...rows,
     '', ...(report.error?[report.error.split('\n')[0], '', 'Full diagnostics are in [report.json](./report.json).']:[]),
@@ -347,6 +375,6 @@ try {
     'Scope covers loopback static delivery in Chromium. Model quality and deployed CDN behavior are separate checks.', '',
   ].join('\n'));
   if (values.evidence) await rm(temp,{recursive:true,force:true});
-  else await Promise.all(['site','fixture','invalid','bad-balance','bad-odds'].map(name=>rm(join(temp,name),{recursive:true,force:true})));
+  else await Promise.all(['site','fixture','invalid','bad-balance','bad-odds','missing-variant','missing-variant-site'].map(name=>rm(join(temp,name),{recursive:true,force:true})));
   console.log('Evidence: '+evidence);
 }

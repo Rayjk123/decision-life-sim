@@ -30,7 +30,13 @@ The live check uses a 12-resident town. It requires a recorded decision and a do
 
 Use `npm run town:replay:verify` for the static browser fixture. For a recorded world, pass `--source <run-dir> --site <new-site-dir> --evidence <new-evidence-dir>` after npm's `--`. The report captures the bundle digest, data counts, screenshots, and a trace on failure. Serve the resulting site directory with a static origin. See the [verification case study](../../docs/verification.md).
 
-A replay can include same-model what-ifs. When a saved comparison is available, **What if the resident had twice the cash?** shows the original and modified raw odds. **Decision model vs. rules baseline** uses the same decision situation and draw with two scoring methods. **Try a saved what-if** opens a featured example on the replay bar.
+A replay can include same-model what-ifs. When a saved comparison is available, **What if their situation changed?** shows the changed inputs and raw odds. The live town offers a double-cash probe. **Decision model vs. rules baseline** uses the same decision situation and draw with two scoring methods. **Try a saved what-if** opens the featured resident for the viewed month when there is one.
+
+To generate the 200-resident flagship from seed 42, run the recorder below. It records one featured decision per month with three E07m variants: double cash, a 20% pay raise, and a Guild Fund crash with weaker jobs. It resumes from its checkpoint and publishes a month after all three variants finish.
+
+```sh
+DECISION_URL=http://<desktop-host>:8010 node --import tsx scripts/town-record-e07m.mjs <run-directory>
+```
 
 For the retained E07m recording, export eligible samples from the private checkpoint into a new replay input directory. The exporter accepts a limit per retained month. The static builder publishes the odds and moved offers. Model requests and the private checkpoint stay local.
 

@@ -7,6 +7,11 @@ nav_order: 4
 
 Newest session first. Each entry: what was done, the current state, and the next steps, so work can resume after a break or a context reset.
 
+## Maple Hollow · E07m flagship recording
+
+- Started a 200-resident E07m run from seed 42, matching the first E06 world’s starting conditions. Three scenarios accompany a featured decision every month, for 3,600 saved variants over 100 years.
+- The replay opens the viewed month’s featured decision and verifies all three variants against the bundle. The recorder checkpoints completed months and runs the release verification after all 1,200 months are saved.
+
 ## Maple Hollow · saved E07m what-ifs
 
 - Labeled the recorded decision, hand-written rules baseline, and same-model cash what-if separately.

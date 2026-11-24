@@ -495,14 +495,47 @@ function appendDecisionEvidence(details,record,residentId=record.id){
   return updateProbe;
 }
 
+function renderWhatIf(body,probe,scenario){
+  body.replaceChildren();
+  if(scenario.facts){
+    const changes=element('dl',null,'odds what-if-inputs');
+    for(const {label,before,after,format} of scenario.facts){
+      const show=value=>format==='money'?knownMoney(value):format==='percent'?percent(value):title(value);
+      changes.append(element('dt',label),element('dd',show(before)+' → '+show(after)));
+    }
+    body.append(element('h3','Changed inputs: original → what-if'),changes);
+  }else{
+    body.append(statGrid([
+      ['Original cash',knownMoney(probe.beforeCoin)],
+      ['Twice the cash',knownMoney(probe.afterCoin)],
+    ]));
+  }
+  if(scenario.movesAdded.length)body.append(element('p','New offers · '+scenario.movesAdded.map(moveName).join(', ')));
+  if(scenario.movesRemoved.length)body.append(element('p','Offers removed · '+scenario.movesRemoved.map(moveName).join(', ')));
+  const odds=element('dl',null,'odds what-if-odds');
+  const moves=[...new Set([...Object.keys(probe.base),...Object.keys(scenario.variant)])];
+  const shift=move=>Math.abs((scenario.variant[move]??0)-(probe.base[move]??0));
+  moves.sort((a,b)=>shift(b)-shift(a));
+  for(const move of moves){
+    const before=Object.hasOwn(probe.base,move)?percent(probe.base[move]):'Not offered';
+    const after=Object.hasOwn(scenario.variant,move)?percent(scenario.variant[move]):'Not offered';
+    odds.append(element('dt',moveName(move)),element('dd',before+' → '+after));
+  }
+  body.append(element('h3','Raw odds: original → what-if'),odds,
+    element('p','The original decision stays in the town’s history. The changed odds are for comparison.'));
+}
+
 function probePanel(id,month,focusMonth){
   const details=element('details',null,'decision-details counterfactual');
-  const summary=element('summary','What if the resident had twice the cash?');
+  const summary=element('summary',isReplay?'What if their situation changed?':'What if the resident had twice the cash?');
   summary.dataset.focusKey='probe-'+focusMonth;
   const button=element('button',isReplay?'Show saved comparison':'Compare with twice the cash');
   const result=element('div',null,'probe-result');
   result.setAttribute('aria-live','polite');
-  details.append(summary,element('p','The same decision source scores the original situation and a version with twice the cash on hand. See how the available moves and odds change.'),button,result);
+  const description=isReplay
+    ?'The recorded model scores each scenario separately. Choose a scenario to compare its inputs and odds with the original.'
+    :'The same decision source scores the original situation and a version with twice the cash on hand. See how the available moves and odds change.';
+  details.append(summary,element('p',description),button,result);
   button.onclick=async()=>{
     button.disabled=true;
     result.replaceChildren(element('p',isReplay?'Loading saved comparison…':'Calculating comparison…'));
@@ -517,22 +550,32 @@ function probePanel(id,month,focusMonth){
         result.replaceChildren(element('p',message));
         return;
       }
-      result.replaceChildren(element('p',(isReplay?'Saved what-if · ':'Live what-if · ')+probe.label+' · '+decisionSource(probe)),statGrid([
-        ['Original cash',knownMoney(probe.beforeCoin)],['Twice the cash',knownMoney(probe.afterCoin)],
-      ]));
-      if(probe.movesAdded.length)result.append(element('p','New offers · '+probe.movesAdded.map(moveName).join(', ')));
-      if(probe.movesRemoved.length)result.append(element('p','Offers removed · '+probe.movesRemoved.map(moveName).join(', ')));
-      const odds=element('dl',null,'odds');
-      const moves=[...new Set([...Object.keys(probe.base),...Object.keys(probe.variant)])];
-      const shift=move=>Math.abs((probe.variant[move]??0)-(probe.base[move]??0));
-      moves.sort((a,b)=>shift(b)-shift(a));
-      for(const move of moves){
-        const before=Object.hasOwn(probe.base,move)?percent(probe.base[move]):'Not offered';
-        const after=Object.hasOwn(probe.variant,move)?percent(probe.variant[move]):'Not offered';
-        odds.append(element('dt',moveName(move)),element('dd',before+' → '+after));
+      const body=element('div');
+      result.replaceChildren(element('p',(isReplay?'Saved what-if · ':'Live what-if · ')+probe.label+' · '+decisionSource(probe)),body);
+      if (!probe.cases) {
+        renderWhatIf(body,probe,probe);
+      } else {
+        const options=probe.cases;
+        if(options.length===1){
+          renderWhatIf(body,probe,options[0]);
+        }else{
+          const select=element('select');
+          const names={double_coin:'Twice the cash',raise:'20% raise',crash:'Guild Fund crash and weaker jobs'};
+          for(const option of options){
+            const item=element('option',names[option.id]);
+            item.value=option.id;
+            select.append(item);
+          }
+          const field=element('label','What-if scenario ');
+          field.append(select);
+          result.insertBefore(field,body);
+          const preferred=new URLSearchParams(location.search).get('whatif');
+          if(options.some(option=>option.id===preferred))select.value=preferred;
+          const update=()=>renderWhatIf(body,probe,options.find(option=>option.id===select.value));
+          select.addEventListener('change',update);
+          update();
+        }
       }
-      result.append(element('h3','Raw odds: original cash → twice the cash'),odds);
-      result.append(element('p','The original decision stays in the town’s history. The changed odds are for comparison.'));
     }catch{
       result.replaceChildren(element('p','Comparison unavailable. Try again.'));
     }finally{

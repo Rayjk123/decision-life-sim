@@ -85,6 +85,17 @@ function decisionMix(entries) {
       .sort((a,b) => b.picked - a.picked || b.offered - a.offered || a.move.localeCompare(b.move))}))};
 }
 
+function updateFeaturedWhatIf(manifest, month) {
+  const currentId = manifest.whatIfIds?.[month]?.[0];
+  const feature = currentId ? {month,id:currentId,caseId:'double_coin'} : manifest.featuredWhatIf;
+  if (!feature) return;
+  const link = document.getElementById('featured-what-if');
+  const date = feature.month;
+  link.href = '?year='+yearOf(date)+'&part='+((date-1)%12+1)+'&whatif='+encodeURIComponent(feature.caseId??'double_coin')
+    +'#decision/'+encodeURIComponent(feature.id)+'/'+date;
+  link.hidden = false;
+}
+
 export async function replayFetch(path, {signal} = {}) {
   signal?.throwIfAborted();
   const m = await manifest;
@@ -96,6 +107,7 @@ export async function replayFetch(path, {signal} = {}) {
     const position = 'Month ' + (time.month - m.firstMonth + 1) + ' of ' + m.published.toLocaleString();
     const status = document.getElementById('replay-position');
     if (status.textContent !== position) status.textContent = position;
+    updateFeaturedWhatIf(m,time.month);
     const probeIds = new Set(m.whatIfIds?.[time.month]);
     const sims = probeIds.size ? frame.sims.map(sim=>({...sim,hasProbe:probeIds.has(sim.id)})) : frame.sims;
     return Response.json({...frame, ...time, sims});
@@ -110,7 +122,8 @@ export async function replayFetch(path, {signal} = {}) {
     const sample = saved[month]?.[id];
     if (!sample || !record?.probabilities) return Response.json({status:'unavailable'});
     return Response.json({status:'ready',month,label:frame.label,provider:record.decision.provider,
-      model:record.decision.model,base:record.probabilities,...sample});
+      model:record.decision.model,base:record.probabilities,
+      ...(Array.isArray(sample)?{cases:sample}:sample)});
   }
   const viewedMonth = Number(route.searchParams.get('through')) || time.month;
   if (kind === 'history') {
@@ -178,13 +191,7 @@ manifest.then(m => {
   showAvailableMonths((current-1)%12+1);
   year.addEventListener('change',()=>showAvailableMonths(Number(month.value)));
   document.getElementById('shared-replay').hidden = pinned === null;
-  const feature = m.featuredWhatIf;
-  if (feature) {
-    const link = document.getElementById('featured-what-if');
-    const month = feature.month;
-    link.href = '?year='+yearOf(month)+'&part='+((month-1)%12+1)+'&whatif=1#decision/'+encodeURIComponent(feature.id)+'/'+month;
-    link.hidden = false;
-  }
+  updateFeaturedWhatIf(m,current);
 }).catch(() => {
   document.querySelector('.replay-nav').hidden = false;
   document.getElementById('replay-position').textContent = 'Replay unavailable';
