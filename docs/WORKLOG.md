@@ -7,6 +7,11 @@ nav_order: 4
 
 Newest session first. Each entry: what was done, the current state, and the next steps, so work can resume after a break or a context reset.
 
+## Maple Hollow · replay upgrades with a warm browser cache
+
+- A browser could reuse the previous replay module against new HTML and stay on Reconnecting. The static build now gives scripts and styles content-based filenames, including the replay module imported by the town script.
+- The browser gate primes and confirms an incompatible cached module, then checks that the new replay opens and loads the saved comparison. Publish versioned assets before the entry page so existing tabs can keep using their original assets.
+
 ## Maple Hollow · what-ifs in the decision sidebar
 
 - Technical view shows the viewed month’s featured resident under Advanced decision details. The What if their situation changed? row loads the saved comparison in place. The same row is available in the featured resident’s profile. Existing decision links still work.

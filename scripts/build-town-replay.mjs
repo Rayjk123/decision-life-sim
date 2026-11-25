@@ -161,8 +161,24 @@ export async function buildReplay(source, output, epoch = Date.now()) {
   for (const name of (await readdir(new URL('art/', assets))).sort()) {
     if (/\.(png|jpg)$/.test(name)) await write('art/' + name, await readFile(new URL('art/' + name, assets)));
   }
-  for (const name of ['audio.js', 'replay.js', 'town.css', 'town.js']) await write(name, await readFile(new URL(name, assets)));
-  const html = (await readFile(new URL('index.html', assets), 'utf8')).replace('<html lang="en">', '<html lang="en" data-replay>');
+  const writeAsset = async (name, content) => {
+    const hash = createHash('sha256').update(content).digest('hex').slice(0, 16);
+    const versioned = name.replace(/\.(\w+)$/, '.' + hash + '.$1');
+    await write(versioned, content);
+    return versioned;
+  };
+  const replay = await writeAsset('replay.js', await readFile(new URL('replay.js', assets)));
+  const town = await readFile(new URL('town.js', assets), 'utf8');
+  assert(town.includes("import('./replay.js')"), 'Missing replay module import');
+  let html = (await readFile(new URL('index.html', assets), 'utf8')).replace('<html lang="en">', '<html lang="en" data-replay>');
+  for (const [name, content] of [
+    ['town.js', town.replace("import('./replay.js')", "import('./" + replay + "')")],
+    ['audio.js', await readFile(new URL('audio.js', assets))],
+    ['town.css', await readFile(new URL('town.css', assets))],
+  ]) {
+    assert(html.includes('"/' + name + '"'), 'Missing asset in replay entry point: ' + name);
+    html = html.replace('"/' + name + '"', '"/' + await writeAsset(name, content) + '"');
+  }
   assert(html.includes('data-replay'), 'Missing replay entry point');
   await write('index.html', html);
   return {model, epoch, months, population, minimumPopulation, decisions:recorded, fallbacks:0, invalidDecisions,

@@ -28,6 +28,7 @@ const journey = {
   districts:'Open the replay and inspect four districts through the published UI',
   evidence:'Match the final month’s resident, outcome, odds and balances to the recording',
   whatIf:'Switch between saved same-model what-ifs and check their inputs and odds',
+  cachedUpgrade:'Open the new replay in a browser that cached the previous replay module',
   recovery:'Roll over to the first month after a failed download, retaining the last good frame',
   phone:'Use the phone layout and confirm static-only requests with private data excluded',
 };
@@ -102,12 +103,25 @@ async function fixture(directory) {
     published:months, firstMonth, decisions, whatIfs:months*3, latest:monthFile(months)}));
 }
 
+let primeLegacyCache = false;
+let legacyModuleRequests = 0;
 async function serve(site) {
   const mime = {'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8',
     '.json':'application/json','.png':'image/png','.jpg':'image/jpeg','.gz':'application/gzip'};
   server=createServer(async (request,response) => {
     const path = new URL(request.url,'http://localhost').pathname;
     const file = path === '/' ? 'index.html' : path.slice(1);
+    if (file === 'cache-probe.html') {
+      response.writeHead(200,{'content-type':'text/html; charset=utf-8'}).end(
+        '<body><script type="module">import "/replay.js"; document.body.textContent = "Old module cached";</script>');
+      return;
+    }
+    if (file === 'replay.js') legacyModuleRequests++;
+    if (file === 'replay.js' && primeLegacyCache) {
+      response.writeHead(200,{'content-type':mime['.js'],'cache-control':'public, max-age=3600'}).end(
+        'export function replayFetch() { throw Error("Stale replay module"); }');
+      return;
+    }
     try {
       if (!/^[\w./-]+$/.test(file) || file.split('/').includes('..')) throw Error('Unknown file');
       const bytes=await readFile(join(site,file));
@@ -206,6 +220,33 @@ try {
     return amount+' '+(currency==='crowns' && Math.abs(Number(amount))===1 ? 'crown' : currency);
   };
   const moveLabel=move => lastFrame.presentation.moves[move] ?? move.replaceAll('_',' ').replace(/\b\w/g,letter=>letter.toUpperCase());
+
+  await check(journey.cachedUpgrade, async () => {
+    const warm=await context.newPage();
+    try {
+      primeLegacyCache=true;
+      await warm.goto(base+'/cache-probe.html');
+      await warm.getByText('Old module cached',{exact:true}).waitFor({timeout:8000});
+      primeLegacyCache=false;
+      await warm.goto(base+'/cache-probe.html?check=cache');
+      await warm.getByText('Old module cached',{exact:true}).waitFor({timeout:8000});
+      assert.equal(legacyModuleRequests,1,'Expected the old module to be served from browser cache');
+
+      await warm.clock.setFixedTime(new Date(epoch+20_000));
+      await warm.goto(base);
+      await warm.locator('#date').getByText(new RegExp('^'+firstLabel)).waitFor({timeout:8000});
+      await warm.locator('#toggle').click();
+      if(report.bundle.whatIfCount) {
+        const panel=warm.locator('#world');
+        await panel.getByText(/^Advanced decision details · /).click();
+        await panel.getByText('What if their situation changed?',{exact:true}).click();
+        await panel.getByRole('heading',{name:'Raw odds: original → what-if'}).waitFor({timeout:8000});
+      }
+    } finally {
+      primeLegacyCache=false;
+      await warm.close();
+    }
+  });
 
   await check(journey.districts, async () => {
     await page.clock.setFixedTime(new Date(epoch+20_000));
