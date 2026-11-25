@@ -240,7 +240,7 @@ function decisionDetails(sim,featured=false){
   details.dataset.residentId=sim.id;
   details.open=advancedFor===sim.id;
   details.append(summary,element('p',frame.label));
-  appendDecisionEvidence(details,sim);
+  appendDecisionEvidence(details,sim,sim.id,{showSituation:featured});
   return details;
 }
 
@@ -466,26 +466,25 @@ function decisionReplay(record,model,heuristic){
   return section;
 }
 
-function decisionSituation(record){
-  const details=element('details',null,'decision-details decision-situation');
-  const summary=element('summary','Situation before the decision');
-  summary.dataset.focusKey='decision-situation-'+(record.month??'current');
-  details.append(summary);
+function decisionSituation(record,monthlyLabel){
+  const section=element('section',null,'decision-situation');
+  section.append(element('h3',monthlyLabel?'Monthly status':'Situation before the decision'));
+  if(monthlyLabel) section.append(element('p',monthlyLabel+(record.decision?.context?' · Before the recorded move':'')));
   const context={personality:record.persona,...record.decision?.context};
-  const inputs=Object.entries(decisionInputLabels).filter(([key])=>context[key]);
+  const inputs=Object.entries(decisionInputLabels).filter(([key])=>context[key]&&(!monthlyLabel||key!=='personality'));
   const facts=element('dl');
   for(const [key,label] of inputs)facts.append(element('dt',label),element('dd',context[key]));
-  if(inputs.length)details.append(facts);
-  if(!record.decision?.context)details.append(element('p','The decision’s financial and market inputs were unavailable.'));
+  if(inputs.length)section.append(facts);
+  if(!record.decision?.context)section.append(element('p','Pre-decision finances and market inputs are unavailable for this month.'));
   const offered=record.decision?.offered??Object.keys(record.probabilities??record.decision?.sampling?.odds??{});
-  if(offered.length)details.append(element('h3','Available moves'),element('p',offered.map(moveName).join(' · ')));
+  if(!monthlyLabel&&offered.length)section.append(element('h4','Available moves'),element('p',offered.map(moveName).join(' · ')));
   if(!context.recent&&record.memories?.length){
-    details.append(element('h3','Recent history at month end'),element('p',record.memories.join(' · ')));
+    section.append(element('h4','Recent history at month end'),element('p',record.memories.join(' · ')));
   }
-  return details;
+  return section;
 }
 
-function appendDecisionEvidence(details,record,residentId=record.id){
+function appendDecisionEvidence(details,record,residentId=record.id,{showSituation=true}={}){
   if(!record.move){
     details.append(element('p','No decision recorded for this month.'));
     return;
@@ -498,7 +497,8 @@ function appendDecisionEvidence(details,record,residentId=record.id){
     ['Decision source',decisionSource(record.decision)],
   ]);
   outcome.classList.add('outcome-summary');
-  details.append(outcome,decisionSituation(record));
+  details.append(outcome);
+  if(showSituation)details.append(decisionSituation(record));
   if(sampling&&record.decision.heuristicReplay){
     details.append(decisionReplay(record,sampling,record.decision.heuristicReplay));
   }else if(record.decision?.provider==='kev'){
@@ -1236,7 +1236,8 @@ function renderPanels(){
     panel.append(identity);
     if(sim.persona)panel.append(element('h3','Personality'),element('p',sim.persona));
     panel.append(statGrid([['Net worth',knownMoney(sim.nw)],['Cash',knownMoney(sim.cash)],['Debt',knownMoney(sim.debt)]]));
-    panel.append(element('p','Recorded move · '+(sim.move?moveName(sim.move):'No decision recorded this month')),decisionDetails(sim));
+    panel.append(element('p','Recorded move · '+(sim.move?moveName(sim.move):'No decision recorded this month')),
+      decisionSituation(sim,frame.label),decisionDetails(sim));
     panel.append(residentHistory(sim,frame.month));
     panel.append(residentLifetime(sim,frame.month));
   },$('ranking'));

@@ -7,6 +7,10 @@ nav_order: 4
 
 Newest session first. Each entry: what was done, the current state, and the next steps, so work can resume after a break or a context reset.
 
+## Maple Hollow · monthly status on the resident profile
+
+- Recorded context is visible directly below the outcome in decision views. The resident’s profile shows the viewed month’s context under Monthly status, ahead of Advanced decision details.
+
 ## Maple Hollow · context in every decision view
 
 - The decision dialog, resident sidebar and monthly timeline share a situation disclosure. It shows the recorded finances, market, choices and other retained inputs. Older recordings can display month-end memories separately when the model’s exact memory input is unavailable.

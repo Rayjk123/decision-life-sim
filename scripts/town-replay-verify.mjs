@@ -301,8 +301,8 @@ try {
       await visibleValue(term(dialog,'Decision model pick'),moveLabel(model.move));
       await visibleValue(term(dialog,'Rules baseline pick'),moveLabel(rules.move));
       await visibleValue(term(dialog,'Shared draw'),Number((expected.draw*100).toFixed(4))+'%');
-      await dialog.getByText('Situation before the decision',{exact:true}).click();
-      const situation=dialog.locator('.decision-situation');
+      const situation=dialog.locator('.outcome-summary + .decision-situation');
+      await situation.getByRole('heading',{name:'Situation before the decision'}).waitFor();
       await visibleValue(term(situation,'Cash, reserves and investments'),inputs.money);
       await visibleValue(term(situation,'Monthly finances'),inputs.monthly);
       await visibleValue(term(situation,'Market and jobs'),inputs.market);
@@ -331,9 +331,10 @@ try {
     await world.locator('.past-residents').getByRole('img',{name:/Net worth from/}).waitFor();
     await world.locator('[data-focus-key="'+decisionHref.split('/')[1]+'"]').first().click();
     const profile=page.locator('#resident');
-    await profile.getByText('Advanced decision details',{exact:true}).click();
-    await profile.getByText('Situation before the decision',{exact:true}).click();
+    await profile.getByRole('heading',{name:'Monthly status'}).waitFor();
+    assert.equal(await profile.locator('details[data-resident-id]').getAttribute('open'),null);
     await visibleValue(term(profile.locator('.decision-situation'),'Cash, reserves and investments'),inputs.money);
+    assert.equal(await profile.locator('.decision-situation + details[data-resident-id]').count(),1);
     await profile.getByText('Monthly timeline',{exact:true}).click();
     const timeline=profile.locator('.timeline > li').filter({hasText:lastLabel});
     await timeline.getByText(lastLabel,{exact:true}).click();
@@ -341,8 +342,7 @@ try {
       await visibleValue(term(timeline,key),crowns(cents));
     }
     await timeline.getByText('Decision evidence',{exact:true}).click();
-    await timeline.getByText('Situation before the decision',{exact:true}).click();
-    await visibleValue(term(timeline.locator('.decision-situation'),'Market and jobs'),inputs.market);
+    await visibleValue(term(timeline.locator('.outcome-summary + .decision-situation'),'Market and jobs'),inputs.market);
     const beginning=new URLSearchParams(date(firstMonth));
     await page.goto(base+'/?'+beginning+decisionHref);
     await verifyDecision();
