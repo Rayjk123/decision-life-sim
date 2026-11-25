@@ -91,16 +91,6 @@ function whatIfLink(feature) {
     +'#decision/'+encodeURIComponent(feature.id)+'/'+date;
 }
 
-function updateFeaturedWhatIf(manifest, month) {
-  const currentId = manifest.whatIfIds?.[month]?.[0];
-  const feature = manifest.featuredByMonth?.[month] ??
-    (currentId ? {month,id:currentId,caseId:'double_coin'} : manifest.featuredWhatIf);
-  if (!feature) return;
-  const link = document.getElementById('featured-what-if');
-  link.href = whatIfLink(feature);
-  link.hidden = false;
-}
-
 export async function replayFetch(path, {signal} = {}) {
   signal?.throwIfAborted();
   const m = await manifest;
@@ -112,10 +102,9 @@ export async function replayFetch(path, {signal} = {}) {
     const position = 'Month ' + (time.month - m.firstMonth + 1) + ' of ' + m.published.toLocaleString();
     const status = document.getElementById('replay-position');
     if (status.textContent !== position) status.textContent = position;
-    updateFeaturedWhatIf(m,time.month);
     const probeIds = new Set(m.whatIfIds?.[time.month]);
     const sims = probeIds.size ? frame.sims.map(sim=>({...sim,hasProbe:probeIds.has(sim.id)})) : frame.sims;
-    return Response.json({...frame, ...time, sims});
+    return Response.json({...frame, ...time, sims, featuredDecisionId:m.featuredByMonth?.[time.month]?.id??probeIds.values().next().value});
   }
   if (kind === 'probe') {
     const id = decodeURIComponent(first);
@@ -129,6 +118,7 @@ export async function replayFetch(path, {signal} = {}) {
     return Response.json({status:'ready',month,label:frame.label,provider:record.decision.provider,
       model:record.decision.model,base:record.probabilities,
       ...(Array.isArray(sample)?{cases:sample}:sample),
+      featuredCaseId:m.featuredByMonth?.[month]?.id===id?m.featuredByMonth[month].caseId:undefined,
       exampleHref:m.featuredWhatIf?.topChanged?whatIfLink(m.featuredWhatIf):undefined});
   }
   const viewedMonth = Number(route.searchParams.get('through')) || time.month;

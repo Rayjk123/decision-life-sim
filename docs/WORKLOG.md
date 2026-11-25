@@ -7,6 +7,10 @@ nav_order: 4
 
 Newest session first. Each entry: what was done, the current state, and the next steps, so work can resume after a break or a context reset.
 
+## Maple Hollow · what-ifs in the decision sidebar
+
+- Technical view shows the viewed month’s featured resident under Advanced decision details. The What if their situation changed? row loads the saved comparison in place. The same row is available in the featured resident’s profile. Existing decision links still work.
+
 ## Maple Hollow · decision comparison first
 
 - Decision evidence now opens with both sampled moves and a side-by-side comparison of E07m and the hand-written rules. Rows are ordered by the largest percentage-point difference. The raw odds and exact draw are available in a disclosure.

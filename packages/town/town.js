@@ -233,10 +233,10 @@ function displayDraw(draw,interval){
   return {draw:format(draw),bounds};
 }
 
-function decisionDetails(sim){
+function decisionDetails(sim,featured=false){
   const details=element('details',null,'decision-details');
-  const summary=element('summary','Advanced decision details');
-  summary.dataset.focusKey='advanced';
+  const summary=element('summary',featured?'Advanced decision details · '+sim.name:'Advanced decision details');
+  summary.dataset.focusKey=featured?'featured-decision':'advanced';
   details.dataset.residentId=sim.id;
   details.open=advancedFor===sim.id;
   details.append(summary,element('p',frame.label));
@@ -492,6 +492,7 @@ function appendDecisionEvidence(details,record,residentId=record.id){
     if(record.decision.valid===false)details.append(element('p','The sampled move failed the rules check, so the outcome was '+moveName('nothing')+'.'));
   }else technical.append(element('p','The adjusted odds were not recorded for this month.'));
   technical.append(element('h3','Raw '+source+' odds'),moveOdds(record.probabilities));
+  details.append(technical);
   let probe;
   function updateProbe(available){
     if(probe&&Boolean(available)===probe.matches('.counterfactual'))return;
@@ -500,7 +501,7 @@ function appendDecisionEvidence(details,record,residentId=record.id){
     if(probe){
       const hadFocus=probe.contains(document.activeElement);
       probe.replaceWith(next);
-      if(hadFocus)details.querySelector(':scope > summary').focus({preventScroll:true});
+      if(hadFocus)details.querySelector(':scope > summary')?.focus({preventScroll:true});
     }else details.append(next);
     probe=next;
     if(available&&isReplay&&details.closest('dialog')&&new URLSearchParams(location.search).has('whatif')){
@@ -509,7 +510,6 @@ function appendDecisionEvidence(details,record,residentId=record.id){
     }
   }
   updateProbe(record.hasProbe);
-  details.append(technical);
   return updateProbe;
 }
 
@@ -568,9 +568,10 @@ function probePanel(id,month,focusMonth){
   const result=element('div',null,'probe-result');
   result.setAttribute('aria-live','polite');
   const description=isReplay
-    ?'The recorded model scores each scenario separately. Choose a scenario to compare its inputs and odds with the original.'
+    ?'Compare the recorded decision with the same model’s odds when the resident’s situation changes.'
     :'The same decision source scores the original situation and a version with twice the cash on hand. See how the available moves and odds change.';
   details.append(summary,element('p',description),button,result);
+  let loaded=false;
   button.onclick=async()=>{
     button.disabled=true;
     result.replaceChildren(element('p',isReplay?'Loading saved comparison…':'Calculating comparison…'));
@@ -604,19 +605,24 @@ function probePanel(id,month,focusMonth){
           const field=element('label','What-if scenario ');
           field.append(select);
           result.insertBefore(field,body);
-          const preferred=new URLSearchParams(location.search).get('whatif');
+          const preferred=(details.closest('dialog')?new URLSearchParams(location.search).get('whatif'):null)??probe.featuredCaseId;
           if(options.some(option=>option.id===preferred))select.value=preferred;
           const update=()=>renderWhatIf(body,probe,options.find(option=>option.id===select.value));
           select.addEventListener('change',update);
           update();
         }
       }
+      loaded=true;
+      if(isReplay)button.hidden=true;
     }catch{
       result.replaceChildren(element('p','Comparison unavailable. Try again.'));
     }finally{
       button.disabled=false;
     }
   };
+  if(isReplay)details.addEventListener('toggle',()=>{
+    if(details.open&&!loaded&&!button.disabled)button.click();
+  });
   return details;
 }
 
@@ -1390,7 +1396,10 @@ function renderWorld(){
       [loanName()+' rate',percent(frame.rate)],
       [(frame.presentation?.fund??'Guild Fund')+' return',percent(frame.change)],
       ['Configured decider',frame.deciderModel??(frame.decider==='kev'?'Decision model':title(frame.decider)||'Unavailable')],
-    ]),wealthLeaders(frame.sims),decisionExplorer(decisions,frame.month),decisionMixPanel(frame.month),pastResidentsPanel(frame.month));
+    ]));
+    const featured=decisions.find(sim=>sim.id===frame.featuredDecisionId&&sim.hasProbe);
+    if(featured)panel.append(decisionDetails(featured,true));
+    panel.append(wealthLeaders(frame.sims),decisionExplorer(decisions,frame.month),decisionMixPanel(frame.month),pastResidentsPanel(frame.month));
   },$('close-world'));
 }
 

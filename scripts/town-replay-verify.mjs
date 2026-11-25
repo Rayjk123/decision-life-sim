@@ -295,15 +295,20 @@ try {
 
   if (report.bundle.whatIfCount) await check(journey.whatIf, async () => {
     await page.keyboard.press('Escape');
-    await page.getByRole('link',{name:'Try a saved what-if'}).click();
-    const panel=page.getByRole('dialog').locator('.counterfactual');
-    await panel.getByRole('heading',{name:'Raw odds: original → what-if'}).waitFor();
     const {id,month,caseId}=manifest.featuredByMonth[firstMonth]??manifest.featuredWhatIf;
-    assert(page.url().endsWith('#decision/'+id+'/'+month));
     const archive=JSON.parse(gunzipSync(await readFile(join(site,'replay','what-ifs.json.gz'))));
     const cases=archive[month][id];
     const frame=JSON.parse(gunzipSync(await readFile(join(site,'replay',monthFile(month-firstMonth+1))))).frame;
     const recorded=frame.sims.find(sim=>sim.id===id);
+    assert.equal(await page.locator('.replay-nav').getByRole('link',{name:'Try a saved what-if'}).count(),0);
+    if (!(await page.locator('#world').isVisible())) await page.locator('#toggle').click();
+    const sidebar=page.locator('#world');
+    const advanced=sidebar.getByText('Advanced decision details · '+recorded.name,{exact:true});
+    await advanced.click();
+    const panel=sidebar.locator('.counterfactual');
+    await panel.getByText('What if their situation changed?',{exact:true}).click();
+    await panel.getByRole('heading',{name:'Raw odds: original → what-if'}).waitFor();
+    assert.equal(await page.getByRole('dialog').count(),0);
     await panel.getByText(new RegExp('^Saved what-if .*'+manifest.model+'$')).waitFor();
     const picker=panel.getByLabel('What-if scenario');
     const probability=value=>(100*value).toFixed(1)+'%';
