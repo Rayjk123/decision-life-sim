@@ -1600,7 +1600,7 @@ function streetJourney(sim,p){
 }
 function streetActivity(person,activity,p){
   const stop=destinationFor(person);
-  const destination=interiors[stop]?.name??'the neighborhood';
+  const destination=interiors[stop]?.name??workplaceScenes[stop]?.name??'the neighborhood';
   const workplace=workplaceFor(person)?.name;
   const actions={home:p<.5?'At home · A quiet morning':'At home · Winding down',commute:workplace?'Heading to '+workplace:'Heading out',work:'Working at '+workplace,outside:'Out in town',outbound:'Heading to '+destination,errand:'At '+destination,returning:'Heading home'};
   const recorded=(activity==='outbound'||activity==='errand')&&person.move&&person.errand&&stop;
@@ -1735,18 +1735,17 @@ function startStreet(){
   updateCameraControls();renderPanels();
 }
 const interiors={
-  home:{name:'Home',wall:'#dfbd91',trim:'#774935',counter:'Hearth',shelf:'#b68154'},
-  bakery:{name:'Maple Bakery',wall:'#e6b998',trim:'#a34835',counter:'Pastries',shelf:'#d99148'},
-  bank:{name:'Counting House',wall:'#c2ccb0',trim:'#426952',counter:'Clerk',shelf:'#a7a168'},
-  realtor:{name:'Land Office',wall:'#e1cfaa',trim:'#835840',counter:'Listings',shelf:'#b88461'},
-  car_lot:{name:'Carriage Yard',wall:'#c1cbd1',trim:'#485970',counter:'Sales desk',shelf:'#7097b2'},
-  city_hall:{name:'City Hall',wall:'#d9c7ab',trim:'#765b49',counter:'Permits',shelf:'#a7885e'},
+  home:{name:'Home'},
+  bakery:{name:'Maple Bakery',art:'bakery'},
+  bank:{name:'Counting House',art:'work-counting-house',floorTop:.75},
+  car_lot:{name:'Carriage Yard',art:'work-carriage-yard',floorTop:.69},
+  city_hall:{name:'City Hall',art:'work-city-hall',floorTop:.75},
 };
 let outsideStop=null;
 
 function destinationFor(s){
   if(s.errand==='brokerage')return 'bank';
-  if(s.errand in interiors)return s.errand;
+  if(Object.hasOwn(interiors,s.errand)||s.errand==='realtor')return s.errand;
   return !s.errand&&(hash(s.id)>>>12)%4===0?'bakery':null;
 }
 const roomCapacity=15;
@@ -1754,7 +1753,7 @@ const roomCapacity=15;
 const roomSeed=crypto.getRandomValues(new Uint32Array(1))[0];
 let roomCast={key:null,paths:new Map()};
 
-function roomPath(id,duration,aspect){
+function roomPath(id,duration,aspect,floorTop){
   const speed=.19;
   const entry=[.10,.91];
   const budget=duration*speed*.9;
@@ -1764,7 +1763,7 @@ function roomPath(id,duration,aspect){
   for(let i=0;i<10;i++){
     const a=hash(roomSeed+'/'+id+'/'+i);
     const b=hash(id+'/'+i+'/'+roomSeed);
-    const point=[.17+(a%672)/1000,.64+(b%236)/1000];
+    const point=[.17+(a%672)/1000,floorTop+(b%236)/236*(.876-floorTop)];
     const size=length(points.at(-1),point);
     if(points.length>1&&traveled+size+length(point,entry)>budget)continue;
     if(points.length===1&&2*size>budget){
@@ -1780,7 +1779,7 @@ function roomPath(id,duration,aspect){
   const arrive=points[1]??entry;
   return {path,pause,arrive,speed};
 }
-function drawRoomResidents(key,neighbors,person,x,y,width,height,viewWidth,p,animated){
+function drawRoomResidents(key,neighbors,person,x,y,width,height,viewWidth,p,animated,floorTop=.64){
   const left=Math.max(0,x),right=Math.min(viewWidth,x+width),span=right-left;
   if(span<=0)return;
   const aspect=span/height;
@@ -1797,7 +1796,7 @@ function drawRoomResidents(key,neighbors,person,x,y,width,height,viewWidth,p,ani
     const duration=(activity==='work'?plan.midday-plan.arriving:plan.evening-plan.errandDone)*frame.duration/1000;
     let entry=roomCast.paths.get(sim.id);
     if(!entry||entry.activity!==activity){
-      entry={activity,...roomPath(cacheKey+'/'+sim.id+'/'+activity,duration,aspect)};
+      entry={activity,...roomPath(cacheKey+'/'+sim.id+'/'+activity,duration,aspect,floorTop)};
       roomCast.paths.set(sim.id,entry);
     }
     const {path,pause,arrive,speed}=entry;
@@ -1859,11 +1858,11 @@ function drawInterior(placeKey,person,progress,w,h,p,animated,neighbors,roomKey)
   const lean=workplace ? .055 : placeKey==='bakery' ? -.04 : .025;
   const shift=animated&&travel===null&&idleTime<1000
     ?Math.sin(idleTime/1000*Math.PI)**2*lean:0;
-  const imageName=workplace?'work-'+workplace.art
-    :{home:eveningAmount(p)<.5?'cottage-day':'cottage',bakery:'bakery',realtor:'work-land-office'}[placeKey];
-  const variant=imageName&&sceneArt(imageName);
+  const imageName=atHome?(eveningAmount(p)<.5?'cottage-day':'cottage')
+    :workplace?'work-'+workplace.art:interiors[placeKey].art;
+  const variant=sceneArt(imageName);
   const artwork=atHome&&!ready(variant)?sceneArt('cottage'):variant;
-  if(artwork&&ready(artwork)){
+  if(ready(artwork)){
     ctx.resetTransform();draw(ctx,0,0,w,h,'#171e35');
     const fit=Math.min(w/artwork.width,h/artwork.height);
     // On tall screens, use more of the canvas and keep the resident in frame.
@@ -1879,7 +1878,7 @@ function drawInterior(placeKey,person,progress,w,h,p,animated,neighbors,roomKey)
       ctx.globalAlpha=.12*(1-eveningAmount(p));draw(ctx,x,y,width,height,'#ffd7a1');ctx.globalAlpha=1;
     }
     if(atHome&&animated)drawHearth(x,y,width,height,clock);
-    if(!atHome)drawRoomResidents(roomKey,neighbors,person,x,y,width,height,w,p,animated);
+    if(!atHome)drawRoomResidents(roomKey,neighbors,person,x,y,width,height,w,p,animated,interiors[placeKey]?.floorTop);
     if(atHome&&person){
       const stride=walkPhaseFor(person,travel===null?null:travel*Math.hypot(width*(standingX-.16),height*.09),height*.23);
       drawRoomPerson(person,x+width*residentX,y+height*(.89-.09*acrossFloor),height*.23,stride,true,leaving?-1:1,shift);
@@ -1888,47 +1887,14 @@ function drawInterior(placeKey,person,progress,w,h,p,animated,neighbors,roomKey)
     showRoomHover();
     return;
   }
-  const room=workplace?{name:workplace.name,wall:'#dfbd91',trim:'#774935',shelf:'#b68154',counter:'Work bench'}:interiors[placeKey];
-  const scale=Math.min(w/242,h/170);
-  ctx.resetTransform();draw(ctx,0,0,w,h,'#1c243b');
-  ctx.setTransform(scale,0,0,scale,(w-240*scale)/2,(h-168*scale)/2);
-  ctx.imageSmoothingEnabled=false;
-  draw(ctx,6,26,228,132,'#242729');
-  draw(ctx,10,29,220,53,room.wall);
-  for(let row=0;row<6;row++)for(let col=0;col<20;col++){
-    draw(ctx,10+col*11,82+row*12,11,12,(row+col)%2?'#c4a480':'#d1b28d');
-  }
-  draw(ctx,10,77,220,5,room.trim);
-  draw(ctx,10,28,220,4,'#3e3048');
-  draw(ctx,10,151,220,3,'#5d4550');
-  for(const x of [20,176]){
-    draw(ctx,x,39,42,30,room.trim);draw(ctx,x+3,42,36,24,'#fedeb1');
-    draw(ctx,x+20,42,2,24,room.trim);draw(ctx,x+3,53,36,2,room.trim);
-  }
-  draw(ctx,70,45,100,25,'#625047');
-  for(let n=0;n<8;n++){
-    const x=74+n*12;
-    draw(ctx,x,49,8,6,room.shelf);draw(ctx,x+1,50,5,2,'#efd2a1');
-    draw(ctx,x,60,8,5,n%2?'#c1a769':'#b87d51');
-  }
-  draw(ctx,65,83,110,19,room.trim);draw(ctx,65,80,110,7,'#f0d2ac');
-  label(ctx,120,95,room.counter);
-  draw(ctx,97,143,46,11,room.trim);draw(ctx,110,152,20,7,'#eed9b2');
-  for(const x of [32,192]){
-    draw(ctx,x,111,19,16,room.trim);draw(ctx,x-2,107,23,7,'#e6c39b');
-    draw(ctx,x+7,105,4,4,room.shelf);
-  }
-  const y=140-31*acrossFloor;
-  if(!atHome)drawRoomResidents(roomKey,neighbors,person,10,0,220,156,240,p,animated);
-  if(atHome&&person){
-    draw(ctx,113,y+1,14,3,'#fbd15a');
-    drawRoomPerson(person,120,y,32,walkPhaseFor(person,travel===null?null:travel*31,32),true,leaving?-1:1,shift);
-    label(ctx,120,y-17,person.name);
-  }
-  label(ctx,120,39,room.name,room.trim);
+  const name=workplace?.name??interiors[placeKey].name;
+  canvas.classList.remove('over-room-resident');
   ctx.resetTransform();
-  shadeDoorway(w,h,transition);
-  showRoomHover();
+  draw(ctx,0,0,w,h,'#171e35');
+  ctx.fillStyle='#f4dfba';
+  ctx.font='600 14px system-ui';
+  ctx.textAlign='center';
+  ctx.fillText((artwork.complete?'Interior artwork unavailable · ':'Entering ')+name,w/2,h/2);
 }
 function drawHearth(x,y,w,h,clock){
   const size=Math.max(1,Math.round(h*.004));

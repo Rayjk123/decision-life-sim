@@ -8,7 +8,8 @@ import { kevDecider } from '../../worker/src/kev.ts';
 const assets = new Map([['/', ['index.html', 'text/html']], ['/audio.js', ['audio.js', 'text/javascript']], ['/town.js', ['town.js', 'text/javascript']], ['/town.css', ['town.css', 'text/css']]]);
 for (const name of ['street-day.png', 'street-evening.png', 'bakery.png', 'cottage.png', 'cottage-day.png', 'cast.png', 'red-coat-walk.png', 'resident-walk.png',
   'work-infirmary.png', 'work-guildhall.png', 'work-market.png', 'work-workshop.png',
-  'work-land-office.png', 'work-watchhall.png', 'work-schoolhouse.png']) {
+  'work-land-office.png', 'work-watchhall.png', 'work-schoolhouse.png',
+  'work-counting-house.png', 'work-carriage-yard.png', 'work-city-hall.png']) {
   assets.set('/art/' + name, ['art/' + name, 'image/png']);
 }
 for (const name of ['street-market.jpg', 'street-guild.jpg', 'street-square.jpg', 'town-overview.jpg']) {

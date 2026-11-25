@@ -7,6 +7,11 @@ nav_order: 4
 
 Newest session first. Each entry: what was done, the current state, and the next steps, so work can resume after a break or a context reset.
 
+## Maple Hollow · illustrated errand interiors
+
+- The Counting House, Carriage Yard and City Hall now have dedicated pixel-art interiors. Their walking paths stay on the clear foreground floor. Rooms show a loading or unavailable message when their art cannot be drawn.
+- The desktop browser gate draws all 13 interior backgrounds, including the day and evening cottage variants, and checks the actual image used by the canvas.
+
 ## Maple Hollow · monthly status on the resident profile
 
 - Recorded context is visible directly below the outcome in decision views. The resident’s profile shows the viewed month’s context under Monthly status, ahead of Advanced decision details.

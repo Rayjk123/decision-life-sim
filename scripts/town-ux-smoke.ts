@@ -52,6 +52,9 @@ async function verifyViewport(page: Page, url: string, frame: Awaited<ReturnType
         if (image instanceof HTMLImageElement && /\/art\/(?:street-\w+|town-overview)\.(?:png|jpg)$/.test(image.src)) {
           brush.canvas.dataset.drawnArtwork = image.src.split('/').at(-1);
         }
+        if (image instanceof HTMLImageElement && /\/art\/(?:work-[\w-]+|bakery|cottage(?:-day)?)\.png$/.test(image.src)) {
+          brush.canvas.dataset.drawnInterior = image.src.split('/').at(-1);
+        }
         return Reflect.apply(target, brush, args);
       },
     });
@@ -64,6 +67,14 @@ async function verifyViewport(page: Page, url: string, frame: Awaited<ReturnType
       Object.defineProperty(window, 'roomTargets', { get: () => interiorOpen ? hits.map(hit => ({
         id: hit.sim.id, name: hit.sim.name, x: hit.sx, y: hit.sy - hit.height / 2,
       })).filter(hit => roomResidentAt(hit.x, hit.y)?.sim.id === hit.id) : [] });
+      window.drawInteriorForSmoke = (room, mode) => {
+        const previous = lightMode;
+        lightMode = mode;
+        delete canvas.dataset.drawnInterior;
+        try { drawInterior(room, null, .5, canvas.width, canvas.height, .5, false, [], room); }
+        finally { lightMode = previous; }
+        return canvas.dataset.drawnInterior;
+      };
     ` });
   });
   const atlas = page.waitForResponse(response => response.url() === url + '/art/resident-walk.png');
@@ -71,6 +82,25 @@ async function verifyViewport(page: Page, url: string, frame: Awaited<ReturnType
   assert((await atlas).ok(), 'Walk atlas should load');
   const profile = page.locator('#resident');
   await page.locator('#street-resident').waitFor();
+  if ((page.viewportSize()?.width ?? 0) >= 1000) {
+    const rooms = [
+      ['home', 1, 'cottage-day'], ['home', 2, 'cottage'], ['bakery', 2, 'bakery'],
+      ['hospital', 2, 'work-infirmary'], ['office', 2, 'work-guildhall'], ['shop', 2, 'work-market'],
+      ['factory', 2, 'work-workshop'], ['realtor', 2, 'work-land-office'], ['civic', 2, 'work-watchhall'],
+      ['school', 2, 'work-schoolhouse'], ['bank', 2, 'work-counting-house'],
+      ['car_lot', 2, 'work-carriage-yard'], ['city_hall', 2, 'work-city-hall'],
+    ] as const;
+    for (const [room, mode, art] of rooms) {
+      try {
+        await page.waitForFunction(([key, light, expected]) => {
+          const draw = (window as Window & { drawInteriorForSmoke?: (room: string, mode: number) => string }).drawInteriorForSmoke;
+          return draw?.(key, light) === expected + '.png';
+        }, [room, mode, art] as const);
+      } catch (cause) {
+        throw new Error('Interior '+room+' did not draw '+art+'.png', { cause });
+      }
+    }
+  }
   await page.locator('#sound[aria-pressed="true"]').waitFor();
   await page.locator('#ranking').click();
   await profile.locator(`button[data-focus-key="${resident.id}"]`).click();
