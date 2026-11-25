@@ -95,7 +95,6 @@ const clamp=(n,min,max)=>Math.max(min,Math.min(max,n));
 const get = () => frame?.sims.find(s => s.id===selected);
 const element = (tag,text,className) => { const n=document.createElement(tag); if(text!=null)n.textContent=text; if(className)n.className=className; return n; };
 let advancedFor=null;
-let replayOpen=false;
 let connection='connecting';
 const knownMoney=value=>Number.isFinite(value)?money(value):'Unavailable';
 const percent=value=>Number.isFinite(value)?(value*100).toFixed(1)+'%':'Unavailable';
@@ -106,7 +105,6 @@ function choose(id){
     if(scene)streetCamera.pan=(canvas.clientWidth*.5-scene.x)/scene.width;
     following=false;
     advancedFor=null;
-    replayOpen=false;
   }
   selected=id;view='resident';place=null;interiorProfile=null;
   if(!$('world').hidden)setWorld(false,false);
@@ -115,7 +113,7 @@ function choose(id){
 }
 
 function inspectRoomResident(id){
-  if(id!==interiorProfile){advancedFor=null;replayOpen=false;}
+  if(id!==interiorProfile)advancedFor=null;
   interiorProfile=id;view='resident';
   if(!$('world').hidden)setWorld(false,false);
   renderPanels();
@@ -400,19 +398,18 @@ decisionDialog.addEventListener('cancel',event=>{event.preventDefault();closeDec
 window.addEventListener('hashchange',showLinkedDecision);
 
 function decisionReplay(record,model,heuristic){
-  const details=element('details',null,'decision-replay');
-  const summary=element('summary','Decision model vs. rules baseline');
-  summary.dataset.focusKey=record.month===undefined?'current-replay':'replay-'+record.month;
-  details.open=record.month===undefined&&replayOpen;
-  const moves=Object.keys(model.odds);
-  const oddsChanged=moves.some(move=>Math.abs(model.odds[move]-heuristic.odds[move])>1e-9);
-  const takeaway=model.move!==heuristic.move?'The model and the baseline picked different moves.'
-    :oddsChanged?'Both picked the same move, with different odds.'
-    :'Both assigned the same odds and picked the same move.';
-  const table=element('table',null,'mix-table');
-  table.append(element('caption','Sampling odds'));
+  const section=element('section',null,'decision-replay');
+  const moves=[...new Set([...Object.keys(model.odds),...Object.keys(heuristic.odds)])];
+  const difference=move=>(model.odds[move]??0)-(heuristic.odds[move]??0);
+  moves.sort((a,b)=>Math.abs(difference(b))-Math.abs(difference(a)));
+  const oddsChanged=moves.some(move=>Math.abs(difference(move))>1e-9);
+  const takeaway=model.move!==heuristic.move?'The same draw picked different moves.'
+    :oddsChanged?'Both picked the same move. Their odds differed.'
+    :'The odds and picks were the same.';
+  const table=element('table',null,'mix-table decision-comparison');
+  table.append(element('caption','Odds used for the same draw'));
   const heading=table.createTHead().insertRow();
-  for(const name of ['Move',decisionSource(record.decision),'Hand-written rules']){
+  for(const name of ['Move','Model ('+decisionSource(record.decision)+')','Hand-written rules','Model shift']){
     const column=element('th',name);
     column.scope='col';
     heading.append(column);
@@ -423,18 +420,32 @@ function decisionReplay(record,model,heuristic){
     const name=element('th',moveName(move));
     name.scope='row';
     row.append(name);
-    for(const sample of [model,heuristic]){
+    for(const [type,sample] of [['model',model],['rules',heuristic]]){
       const odds=sample.odds[move];
       const cell=element('td',percent(odds),sample.move===move?'sampled-odds':null);
       cell.title=String(odds);
+      if(Number.isFinite(odds)){
+        const meter=element('span',null,'comparison-meter comparison-meter-'+type);
+        const fill=element('i');
+        fill.style.width=(odds*100)+'%';
+        meter.setAttribute('aria-hidden','true');
+        meter.append(fill);
+        cell.append(meter);
+      }
       row.append(cell);
     }
+    const delta=difference(move)*100;
+    const magnitude=Math.abs(delta);
+    const sign=delta>0?'+':'−';
+    const shift=element('td',magnitude<1e-7?'0.0 pp':magnitude<.05?sign+'<0.1 pp':sign+magnitude.toFixed(1)+' pp');
+    shift.title=String(delta);
+    row.append(shift);
   }
-  details.append(summary,element('p',takeaway,'replay-result'),statGrid([
-    ['Model pick',moveName(model.move)],
+  section.append(element('h3','Decision model vs. rules baseline'),element('p',takeaway,'replay-result'),statGrid([
+    ['Decision model pick',moveName(model.move)],
     ['Rules baseline pick',moveName(heuristic.move)],
-  ]),element('p','The baseline is a set of hand-written rules. Both score the same situation and available moves, then use the same adjustment for discipline and the same random draw. The model pick went to the town’s rules check. The baseline pick is shown for comparison.'),table);
-  return details;
+  ]),table,element('p','Both scoring methods use the same situation, available moves, discipline adjustment, and random draw. Model shift shows the difference from the hand-written odds in percentage points.'));
+  return section;
 }
 
 function appendDecisionEvidence(details,record,residentId=record.id){
@@ -445,19 +456,30 @@ function appendDecisionEvidence(details,record,residentId=record.id){
   const sampling=record.decision?.sampling;
   const interval=drawInterval(sampling,record.draw);
   const shown=displayDraw(record.draw,interval);
-  details.append(statGrid([
+  const outcome=statGrid([
     ['Recorded outcome',moveName(record.move)],
     ['Decision source',decisionSource(record.decision)],
-    ['Random draw',shown.draw],
-  ]),element('h3','Sampling odds'));
+  ]);
+  outcome.classList.add('outcome-summary');
+  details.append(outcome);
+  if(sampling&&record.decision.heuristicReplay){
+    details.append(decisionReplay(record,sampling,record.decision.heuristicReplay));
+  }else if(record.decision?.provider==='kev'){
+    details.append(element('p','The rules baseline was not recorded for this decision.'));
+  }
+  const source=record.decision?.provider==='kev'?'model':'rules';
+  const technical=element('details',null,'decision-details draw-details');
+  const heading=element('summary','Raw odds and draw details');
+  heading.dataset.focusKey='draw-details-'+(record.month??'current');
+  technical.append(heading,statGrid([['Random draw',shown.draw]]),element('h3','Adjusted '+source+' odds used for the draw'));
   if(sampling){
-    details.append(element('p','The engine adjusts the raw odds for discipline, then compares the draw with the running total in the order shown.'),
+    technical.append(element('p','The engine adjusts the raw odds for discipline, then compares the draw with the running total in the order shown.'),
       moveOdds(sampling.odds,sampling.move));
     if(interval){
       const range=shown.bounds
         ?'Its draw interval runs from '+shown.bounds[0]+' up to, but excluding, '+shown.bounds[1]+'.'
         :'The draw was very close to a boundary. See the exact values below.';
-      details.append(element('p',moveName(sampling.move)+' was sampled. '+range,'draw-interval'));
+      technical.append(element('p',moveName(sampling.move)+' was sampled. '+range,'draw-interval'));
       const exact=element('details',null,'exact-sampling');
       const summary=element('summary','Exact sampling values');
       summary.dataset.focusKey='exact-sampling-'+(record.month??'current');
@@ -465,16 +487,11 @@ function appendDecisionEvidence(details,record,residentId=record.id){
       exact.append(summary,element('p','Values are fractions from 0 to 1.'),statGrid([
         ['Draw',String(record.draw)],['Lower bound',String(interval.lower)],['Upper bound',String(interval.upper)],
       ]),moveOdds(sampling.odds,sampling.move,String));
-      details.append(exact);
+      technical.append(exact);
     }
     if(record.decision.valid===false)details.append(element('p','The sampled move failed the rules check, so the outcome was '+moveName('nothing')+'.'));
-  }else details.append(element('p','Sampling odds were not recorded for this month. The raw odds alone do not reproduce the pick.'));
-  details.append(element('h3','Raw move odds'),moveOdds(record.probabilities));
-  if(sampling&&record.decision.heuristicReplay){
-    details.append(decisionReplay(record,sampling,record.decision.heuristicReplay));
-  }else if(record.decision?.provider==='kev'){
-    details.append(element('p','The heuristic replay was not recorded for this decision.'));
-  }
+  }else technical.append(element('p','The adjusted odds were not recorded for this month.'));
+  technical.append(element('h3','Raw '+source+' odds'),moveOdds(record.probabilities));
   let probe;
   function updateProbe(available){
     if(probe&&Boolean(available)===probe.matches('.counterfactual'))return;
@@ -492,6 +509,7 @@ function appendDecisionEvidence(details,record,residentId=record.id){
     }
   }
   updateProbe(record.hasProbe);
+  details.append(technical);
   return updateProbe;
 }
 
@@ -516,6 +534,23 @@ function renderWhatIf(body,probe,scenario){
   const moves=[...new Set([...Object.keys(probe.base),...Object.keys(scenario.variant)])];
   const shift=move=>Math.abs((scenario.variant[move]??0)-(probe.base[move]??0));
   moves.sort((a,b)=>shift(b)-shift(a));
+  const topFor=weights=>Object.keys(weights).reduce((best,move)=>weights[move]>(weights[best]??-1)?move:best,undefined);
+  const originalTop=topFor(probe.base);
+  const variantTop=topFor(scenario.variant);
+  const changed=originalTop!==variantTop;
+  const largest=(shift(moves[0])||0)*100;
+  const size=largest>0&&largest<.01?'under 0.01':largest.toFixed(2);
+  body.prepend(element('p',changed
+    ?'Top option changed from '+moveName(originalTop)+' to '+moveName(variantTop)+'.'
+    : 'Top option stayed on '+moveName(originalTop)+'.', 'what-if-impact'),
+    element('p',largest===0?'The odds stayed the same.':'Largest change was '+size+' percentage points.'));
+  if(!changed&&probe.exampleHref){
+    const example=element('a','See a what-if that changed the top option');
+    example.href=probe.exampleHref;
+    const related=element('p');
+    related.append(example);
+    body.append(related);
+  }
   for(const move of moves){
     const before=Object.hasOwn(probe.base,move)?percent(probe.base[move]):'Not offered';
     const after=Object.hasOwn(scenario.variant,move)?percent(scenario.variant[move]):'Not offered';
@@ -1080,7 +1115,6 @@ function renderPanels(){
   const disclosure=resident.querySelector('details');
   if(disclosure&&disclosure.dataset.residentId===sim?.id){
     advancedFor=disclosure.open?sim.id:null;
-    replayOpen=Boolean(disclosure.querySelector('.decision-replay')?.open);
   }
   location.hidden=place===null||Boolean(inspected);
   renderPanel(location, panel=>{

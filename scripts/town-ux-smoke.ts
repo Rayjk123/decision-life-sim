@@ -175,6 +175,7 @@ async function verifyViewport(page: Page, url: string, frame: Awaited<ReturnType
   const source = resident.decision?.model ?? 'Heuristic';
   const evidence = profile.locator('.decision-details').filter({ hasText: 'Advanced decision details' }).first();
   await evidence.getByText(source, { exact: true }).waitFor();
+  await evidence.getByText('Raw odds and draw details', { exact: true }).click();
   const exact = evidence.locator('.exact-sampling');
   if (await exact.getAttribute('open') === null) await exact.getByText('Exact sampling values', { exact: true }).click();
   await exact.getByText(String(resident.draw), { exact: true }).waitFor();
@@ -183,20 +184,21 @@ async function verifyViewport(page: Page, url: string, frame: Awaited<ReturnType
     const heuristic = resident.decision?.heuristicReplay;
     assert(recorded && heuristic);
     const replay = evidence.locator('.decision-replay');
-    await replay.getByText('Decision model vs. rules baseline', { exact: true }).click();
+    await replay.getByRole('heading', { name: 'Decision model vs. rules baseline' }).waitFor();
     await replay.getByText('Rules baseline pick', { exact: true }).waitFor();
     const rows = replay.locator('tbody tr');
-    const moves = Object.keys(recorded.odds);
+    const delta = (move: string) => recorded.odds[move] - heuristic.odds[move];
+    const moves = Object.keys(recorded.odds).sort((a,b) => Math.abs(delta(b)) - Math.abs(delta(a)));
     assert.equal(await rows.count(), moves.length);
     for (const [index, move] of moves.entries()) {
       const cells = rows.nth(index).locator('td');
       assert.equal(await cells.nth(0).getAttribute('title'), String(recorded.odds[move]));
       assert.equal(await cells.nth(1).getAttribute('title'), String(heuristic.odds[move]));
+      assert.equal(await cells.nth(2).getAttribute('title'), String(delta(move)*100));
     }
     const timelineEvidence = current.locator('.past-decision').filter({ hasText: 'Decision evidence' });
     await timelineEvidence.getByText('Decision evidence', { exact: true }).click();
-    await timelineEvidence.getByText('Decision model vs. rules baseline', { exact: true }).click();
-    await timelineEvidence.getByRole('table', { name: 'Sampling odds' }).waitFor();
+    await timelineEvidence.getByRole('table', { name: 'Odds used for the same draw' }).waitFor();
   } else {
     assert.equal(await evidence.getByText('Decision model vs. rules baseline', { exact: true }).count(), 0);
   }

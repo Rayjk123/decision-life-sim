@@ -31,9 +31,13 @@ export async function buildReplay(source, output, epoch = Date.now()) {
       'What-if month is outside the recording');
   }
   const whatIfIds = {};
+  const featuredByMonth = {};
   const publicSamples = {};
   let featuredWhatIf;
-  let strongestShift = -1;
+  const topMove = odds => Object.keys(odds).reduce((top,move)=>odds[move]>(odds[top]??-1)?move:top,undefined);
+  const outranks = (candidate,current) => !current
+    || Number(candidate.topChanged)>Number(current.topChanged)
+    || (candidate.topChanged===current.topChanged && candidate.shift>current.shift);
   let whatIfCount = 0;
   const expected = Array.from({length: months}, (_, index) => monthFile(index + 1));
   const files = new Set(await readdir(join(source, 'months')));
@@ -124,10 +128,9 @@ export async function buildReplay(source, output, epoch = Date.now()) {
           whatIfCount++;
           const shift = [...new Set([...Object.keys(base),...Object.keys(variant)])]
             .reduce((sum,move)=>sum+Math.abs((base[move]??0)-(variant[move]??0)),0);
-          if (shift > strongestShift) {
-            strongestShift = shift;
-            featuredWhatIf = {month:frame.month,id,caseId:kind};
-          }
+          const feature = {month:frame.month,id,caseId:kind,shift,topChanged:topMove(base)!==topMove(variant)};
+          if (outranks(feature,featuredWhatIf)) featuredWhatIf=feature;
+          if (outranks(feature,featuredByMonth[frame.month])) featuredByMonth[frame.month]=feature;
           return {id:kind,facts:facts.map(({label,before,after,format})=>({label,before,after,format})),
             variant,movesAdded,movesRemoved};
         });
@@ -152,7 +155,7 @@ export async function buildReplay(source, output, epoch = Date.now()) {
   await write('replay/lifetime.json.gz', lifetime);
   if (whatIfCount) await write('replay/what-ifs.json.gz', gzipSync(JSON.stringify(publicSamples)));
   await write('replay/manifest.json', JSON.stringify({version, model, population, months, published, firstMonth,
-    decisions, latest, epoch, ...(whatIfCount ? {whatIfIds, featuredWhatIf} : {})}));
+    decisions, latest, epoch, ...(whatIfCount ? {whatIfIds, featuredWhatIf, featuredByMonth} : {})}));
 
   await mkdir(join(output, 'art'));
   for (const name of (await readdir(new URL('art/', assets))).sort()) {

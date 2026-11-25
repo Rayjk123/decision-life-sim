@@ -85,14 +85,19 @@ function decisionMix(entries) {
       .sort((a,b) => b.picked - a.picked || b.offered - a.offered || a.move.localeCompare(b.move))}))};
 }
 
+function whatIfLink(feature) {
+  const date=feature.month;
+  return '?year='+yearOf(date)+'&part='+((date-1)%12+1)+'&whatif='+encodeURIComponent(feature.caseId??'double_coin')
+    +'#decision/'+encodeURIComponent(feature.id)+'/'+date;
+}
+
 function updateFeaturedWhatIf(manifest, month) {
   const currentId = manifest.whatIfIds?.[month]?.[0];
-  const feature = currentId ? {month,id:currentId,caseId:'double_coin'} : manifest.featuredWhatIf;
+  const feature = manifest.featuredByMonth?.[month] ??
+    (currentId ? {month,id:currentId,caseId:'double_coin'} : manifest.featuredWhatIf);
   if (!feature) return;
   const link = document.getElementById('featured-what-if');
-  const date = feature.month;
-  link.href = '?year='+yearOf(date)+'&part='+((date-1)%12+1)+'&whatif='+encodeURIComponent(feature.caseId??'double_coin')
-    +'#decision/'+encodeURIComponent(feature.id)+'/'+date;
+  link.href = whatIfLink(feature);
   link.hidden = false;
 }
 
@@ -123,7 +128,8 @@ export async function replayFetch(path, {signal} = {}) {
     if (!sample || !record?.probabilities) return Response.json({status:'unavailable'});
     return Response.json({status:'ready',month,label:frame.label,provider:record.decision.provider,
       model:record.decision.model,base:record.probabilities,
-      ...(Array.isArray(sample)?{cases:sample}:sample)});
+      ...(Array.isArray(sample)?{cases:sample}:sample),
+      exampleHref:m.featuredWhatIf?.topChanged?whatIfLink(m.featuredWhatIf):undefined});
   }
   const viewedMonth = Number(route.searchParams.get('through')) || time.month;
   if (kind === 'history') {

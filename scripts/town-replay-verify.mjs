@@ -53,7 +53,10 @@ async function check(name, run, screenshot) {
 async function fixture(directory) {
   const model = 'fixture-model';
   const decider = {name:'kev', model, async decide(request) {
-    return {...await heuristicDecider.decide(request), provider:'kev', model};
+    const {answers}=await heuristicDecider.decide(request);
+    const moves=Object.entries(answers.main);
+    const main=Object.fromEntries(moves.map(([move,odds])=>[move,.5*odds+.5/moves.length]));
+    return {answers:{...answers,main},provider:'kev',model};
   }};
   const population = 32, months = 3;
   const samples={};
@@ -71,16 +74,19 @@ async function fixture(directory) {
     decisions += frame.sims.filter(sim => sim.decision?.provider === 'kev').length;
     const rows = saved.current.sims.map(({probe,...row}) => row);
     await writeFile(join(directory,monthFile(i+1)),gzipSync(JSON.stringify({frame,rows})));
-    const example = saved.current.sims.find(sim=>sim.probe?.modelRequest && sim.decision);
+    const example = saved.current.sims.find(sim=>sim.probe?.modelRequest && sim.decision && Object.keys(sim.probabilities).length>1);
     assert(example,'Fixture is missing a saved probe');
     const {heuristicOdds,beforeCoin,afterCoin,offered}=example.probe;
     const base=example.decision.offered;
+    const best=Object.entries(example.probabilities).sort((a,b)=>b[1]-a[1])[0][0];
+    const different=base.find(move=>move!==best);
+    const changedOdds=Object.fromEntries(base.map(move=>[move,Number(move===different)]));
     samples[frame.month]={[example.id]:[
       {id:'double_coin',facts:[{label:'Cash on hand',before:beforeCoin,after:afterCoin,format:'money'}],
         variant:heuristicOdds,movesAdded:offered.filter(move=>!base.includes(move)),
         movesRemoved:base.filter(move=>!offered.includes(move))},
       {id:'raise',facts:[{label:'Annual pay',before:100_000,after:120_000,format:'money'}],
-        variant:example.probabilities,movesAdded:[],movesRemoved:[]},
+        variant:changedOdds,movesAdded:[],movesRemoved:[]},
       {id:'crash',facts:[{label:'Guild Fund change',before:frame.change,after:-.12,format:'percent'},
         {label:'Jobs outlook',before:'steady',after:'weak',format:'text'}],
         variant:example.probabilities,movesAdded:[],movesRemoved:[]},
@@ -237,17 +243,34 @@ try {
       await dialog.getByRole('heading',{name:expected.name+'’s decision'}).waitFor();
       await visibleValue(term(dialog,'Recorded outcome'),moveLabel(expected.move));
       await visibleValue(term(dialog,'Decision source'),manifest.model);
-      const odds=dialog.locator('h3').getByText('Raw move odds',{exact:true}).locator('xpath=following-sibling::dl[1]');
+      const comparison=dialog.locator('.decision-comparison');
+      await comparison.waitFor();
+      assert.equal(await dialog.locator('.draw-details').getAttribute('open'),null);
+      const model=expected.decision.sampling, rules=expected.decision.heuristicReplay;
+      const delta=move=>model.odds[move]-rules.odds[move];
+      const comparisonOrder=Object.keys(model.odds).sort((a,b)=>Math.abs(delta(b))-Math.abs(delta(a)));
+      assert.deepEqual(await comparison.locator('tbody th').allTextContents(),comparisonOrder.map(moveLabel));
+      for(const [index,move] of comparisonOrder.entries()){
+        const cells=comparison.locator('tbody tr').nth(index).locator('td');
+        assert.equal(await cells.nth(0).getAttribute('title'),String(model.odds[move]));
+        assert.equal(await cells.nth(1).getAttribute('title'),String(rules.odds[move]));
+        assert.equal(await cells.nth(2).getAttribute('title'),String(delta(move)*100));
+      }
+      await visibleValue(term(dialog,'Decision model pick'),moveLabel(model.move));
+      await visibleValue(term(dialog,'Rules baseline pick'),moveLabel(rules.move));
+      await dialog.getByText('Raw odds and draw details',{exact:true}).click();
+      const odds=dialog.locator('h3').getByText('Raw model odds',{exact:true}).locator('xpath=following-sibling::dl[1]');
       for (const [move, probability] of Object.entries(expected.probabilities)) {
         const value=term(odds,moveLabel(move));
         await visibleValue(value,(probability*100).toFixed(1)+'%');
         assert.equal(await value.getAttribute('title'),String(probability));
       }
+      await dialog.getByText('Raw odds and draw details',{exact:true}).click();
     }
     await link.click();
     await verifyDecision();
     const baseline=dialog.locator('.decision-replay');
-    await baseline.getByText('Decision model vs. rules baseline',{exact:true}).click();
+    await baseline.getByRole('heading',{name:'Decision model vs. rules baseline'}).waitFor();
     await baseline.getByText('Rules baseline pick',{exact:true}).waitFor();
     await baseline.getByRole('columnheader',{name:'Hand-written rules'}).waitFor();
     await page.screenshot({path:join(evidence,'decision.png'),animations:'disabled'});
@@ -275,8 +298,7 @@ try {
     await page.getByRole('link',{name:'Try a saved what-if'}).click();
     const panel=page.getByRole('dialog').locator('.counterfactual');
     await panel.getByRole('heading',{name:'Raw odds: original → what-if'}).waitFor();
-    const currentId=manifest.whatIfIds[firstMonth]?.[0];
-    const {id,month}=currentId?{id:currentId,month:firstMonth}:manifest.featuredWhatIf;
+    const {id,month,caseId}=manifest.featuredByMonth[firstMonth]??manifest.featuredWhatIf;
     assert(page.url().endsWith('#decision/'+id+'/'+month));
     const archive=JSON.parse(gunzipSync(await readFile(join(site,'replay','what-ifs.json.gz'))));
     const cases=archive[month][id];
@@ -286,7 +308,10 @@ try {
     const picker=panel.getByLabel('What-if scenario');
     const probability=value=>(100*value).toFixed(1)+'%';
     const fmt=value=>value===undefined?'Not offered':probability(value);
-    if(cases.length>1) assert.equal(await picker.locator('option').count(),cases.length);
+    if(cases.length>1){
+      assert.equal(await picker.locator('option').count(),cases.length);
+      assert.equal(await picker.inputValue(),caseId);
+    }
     for(const sample of cases){
       if(cases.length>1) await picker.selectOption(sample.id);
       const changed=panel.locator('.what-if-inputs');
@@ -294,6 +319,14 @@ try {
         const show=value=>format==='money'?crowns(value):format==='percent'
           ?probability(value):value.replace(/\b\w/g,letter=>letter.toUpperCase());
         await visibleValue(term(changed,label),show(before)+' → '+show(after));
+      }
+      const top=odds=>Object.entries(odds).sort((a,b)=>b[1]-a[1])[0][0];
+      const beforeTop=top(recorded.probabilities), afterTop=top(sample.variant);
+      await visibleValue(panel.locator('.what-if-impact'),beforeTop===afterTop
+        ?'Top option stayed on '+moveLabel(beforeTop)+'.'
+        :'Top option changed from '+moveLabel(beforeTop)+' to '+moveLabel(afterTop)+'.');
+      if(beforeTop===afterTop && manifest.featuredWhatIf.topChanged){
+        await panel.getByRole('link',{name:'See a what-if that changed the top option'}).waitFor();
       }
       const odds=panel.locator('.what-if-odds');
       for(const move of new Set([...Object.keys(recorded.probabilities),...Object.keys(sample.variant)])){
@@ -331,6 +364,10 @@ try {
     await page.goto(base);
     await page.locator('#market').getByText(/residents/).waitFor();
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth),390);
+    await page.evaluate(hash=>{location.hash=hash;},decisionHref);
+    const phoneDialog=page.getByRole('dialog');
+    await phoneDialog.getByRole('table',{name:'Odds used for the same draw'}).waitFor();
+    assert(await phoneDialog.evaluate(node=>node.scrollWidth<=node.clientWidth),'Decision comparison should fit on a phone');
     assert(dataRequests.some(url => url.pathname === '/replay/'+monthFile(manifest.published)));
     assert(dataRequests.some(url => url.pathname === '/replay/lifetime.json.gz'));
     assert(dataRequests.every(url => url.origin === base && !url.pathname.startsWith('/api/')));

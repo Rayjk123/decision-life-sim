@@ -7,6 +7,11 @@ nav_order: 4
 
 Newest session first. Each entry: what was done, the current state, and the next steps, so work can resume after a break or a context reset.
 
+## Maple Hollow · decision comparison first
+
+- Decision evidence now opens with both sampled moves and a side-by-side comparison of E07m and the hand-written rules. Rows are ordered by the largest percentage-point difference. The raw odds and exact draw are available in a disclosure.
+- A saved what-if names whether the highest-odds move changed. The featured control opens the strongest saved scenario for the viewed month.
+
 ## Maple Hollow · E07m flagship recording
 
 - Started a 200-resident E07m run from seed 42, matching the first E06 world’s starting conditions. Three scenarios accompany a featured decision every month, for 3,600 saved variants over 100 years.

@@ -17,7 +17,7 @@ Use a free loopback port. The replay builder accepts an optional shared epoch in
 | Discover streets | Overview → district sign → Who’s here → Zoom to street | Four district signs, occupants, illustrated street, and stable viewed month | Replay and `town:smoke` |
 | Follow a life | Leaderboard → resident → Follow → close profile | Same resident in the street story and appropriate destination as the day advances. Pause holds the canvas | `town:smoke` |
 | Visit indoors | Street entrance label → Look inside → click a moving resident | Room remains visible and the profile is the clicked resident | `town:smoke` |
-| Inspect recorded E06 decisions | Jump to a date → Technical view → View decision | Dated outcome, model identity, odds where recorded, and the same result from its deep link after changing date | Replay verifier |
+| Inspect recorded E06 decisions | Jump to a date → Technical view → View decision | Dated outcome, both picks, matched sampling odds and sorted differences. Raw model odds under Raw odds and draw details. Same result from its deep link after changing date | Replay verifier |
 | Open a saved what-if | Try a saved what-if in the replay bar | Featured resident for the viewed month, same model across all three saved scenarios, verified inputs and odds from static data | Replay verifier |
 | Inspect financial history | Technical view → resident → Monthly timeline → date | Dated decision and balances for that resident | Replay verifier and `town:smoke` |
 | Browse completed lives | Technical view → Past residents → select a life | Lifetime chart and milestones for the chosen resident | Replay verifier |
