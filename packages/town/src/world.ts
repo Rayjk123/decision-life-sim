@@ -10,7 +10,7 @@ export const DAY = 90_000;
 const IDLE = 15 * 60_000;
 const HISTORY_MONTHS = 12;
 const MODEL_PROBE_ARCHIVE_MONTHS = 2;
-const COMPARED_INPUTS = ['money', 'monthly', 'warnings', 'market'] as const;
+const DECISION_INPUTS = ['money', 'monthly', 'warnings', 'market', 'personality', 'recent', 'traits', 'debts', 'property'] as const;
 const doubleCoin = PROBE_CHANGES.find(change => change.id === 'double_coin');
 const presentation = {
   currency: CURRENCY,
@@ -96,7 +96,7 @@ async function next(world: World, decider: Decider, archive: LifetimeArchive, ca
     sims: world.sims.map(s => {
       const d = decisions.get(s.id);
       const sheet = balanceSheet(s);
-      const context = d?.state && Object.fromEntries(COMPARED_INPUTS.flatMap(key => {
+      const context = d?.state && Object.fromEntries(DECISION_INPUTS.flatMap(key => {
         const value = d.state?.[key];
         return typeof value === 'string' ? [[key, value]] : [];
       }));
@@ -230,6 +230,7 @@ export function sharedWorld(storage: Storage, {
       const d = sim.decision;
       const decision = d && {
         provider: d.provider, model: d.model, valid: d.valid, sampling: d.sampling, heuristicReplay: d.heuristicReplay,
+        offered: d.offered, context: d.context,
       };
       return { ...sim, decision, hasProbe: hasProbe(probe, d?.provider), workplace: career?.workplace, occupation: career?.label };
     });

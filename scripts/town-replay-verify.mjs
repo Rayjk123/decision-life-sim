@@ -208,7 +208,7 @@ try {
   context.on('page',tab => tab.on('pageerror',error => errors.push(error.message)));
   page.on('pageerror',error => errors.push(error.message));
   let decisionHref, lastLabel;
-  const lastFrame=JSON.parse(gunzipSync(await readFile(join(site,'replay',monthFile(manifest.published))))).frame;
+  const {frame:lastFrame,rows:lastRows}=JSON.parse(gunzipSync(await readFile(join(site,'replay',monthFile(manifest.published)))));
   const term=(container,key) => container.locator('dt').getByText(key,{exact:true}).first().locator('xpath=following-sibling::dd[1]');
   const visibleValue=async (locator,expected) => {
     await locator.waitFor();
@@ -277,6 +277,7 @@ try {
     lastLabel=(await world.getByText(/^Viewed month/).textContent()).replace('Viewed month · ','');
     const residentId=decisionHref.split('/')[1];
     const expected=lastFrame.sims.find(sim=>sim.id===residentId);
+    const inputs=lastRows.find(row=>row.id===residentId).decision.context;
     assert(expected?.decision?.sampling,'Missing saved sampling evidence');
     const dialog=page.getByRole('dialog');
     async function verifyDecision() {
@@ -299,6 +300,13 @@ try {
       }
       await visibleValue(term(dialog,'Decision model pick'),moveLabel(model.move));
       await visibleValue(term(dialog,'Rules baseline pick'),moveLabel(rules.move));
+      await visibleValue(term(dialog,'Shared draw'),Number((expected.draw*100).toFixed(4))+'%');
+      await dialog.getByText('Situation before the decision',{exact:true}).click();
+      const situation=dialog.locator('.decision-situation');
+      await visibleValue(term(situation,'Cash, reserves and investments'),inputs.money);
+      await visibleValue(term(situation,'Monthly finances'),inputs.monthly);
+      await visibleValue(term(situation,'Market and jobs'),inputs.market);
+      await situation.getByRole('heading',{name:'Available moves'}).waitFor();
       await dialog.getByText('Raw odds and draw details',{exact:true}).click();
       const odds=dialog.locator('h3').getByText('Raw model odds',{exact:true}).locator('xpath=following-sibling::dl[1]');
       for (const [move, probability] of Object.entries(expected.probabilities)) {
@@ -323,12 +331,18 @@ try {
     await world.locator('.past-residents').getByRole('img',{name:/Net worth from/}).waitFor();
     await world.locator('[data-focus-key="'+decisionHref.split('/')[1]+'"]').first().click();
     const profile=page.locator('#resident');
+    await profile.getByText('Advanced decision details',{exact:true}).click();
+    await profile.getByText('Situation before the decision',{exact:true}).click();
+    await visibleValue(term(profile.locator('.decision-situation'),'Cash, reserves and investments'),inputs.money);
     await profile.getByText('Monthly timeline',{exact:true}).click();
     const timeline=profile.locator('.timeline > li').filter({hasText:lastLabel});
     await timeline.getByText(lastLabel,{exact:true}).click();
     for (const [key, cents] of [['Net worth',expected.nw],['Cash',expected.cash],['Debt',expected.debt]]) {
       await visibleValue(term(timeline,key),crowns(cents));
     }
+    await timeline.getByText('Decision evidence',{exact:true}).click();
+    await timeline.getByText('Situation before the decision',{exact:true}).click();
+    await visibleValue(term(timeline.locator('.decision-situation'),'Market and jobs'),inputs.market);
     const beginning=new URLSearchParams(date(firstMonth));
     await page.goto(base+'/?'+beginning+decisionHref);
     await verifyDecision();

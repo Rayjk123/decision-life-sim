@@ -7,6 +7,11 @@ nav_order: 4
 
 Newest session first. Each entry: what was done, the current state, and the next steps, so work can resume after a break or a context reset.
 
+## Maple Hollow · context in every decision view
+
+- The decision dialog, resident sidebar and monthly timeline share a situation disclosure. It shows the recorded finances, market, choices and other retained inputs. Older recordings can display month-end memories separately when the model’s exact memory input is unavailable.
+- The model and rules comparison explains the shared discipline adjustment and shows the same draw with both sampled moves’ intervals. Copied decision links carry the recorded context.
+
 ## Maple Hollow · replay upgrades with a warm browser cache
 
 - A browser could reuse the previous replay module against new HTML and stay on Reconnecting. The static build now gives scripts and styles content-based filenames, including the replay module imported by the town script.

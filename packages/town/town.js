@@ -285,11 +285,18 @@ function closeDecision(){
   dismissDecision();
 }
 
+const decisionInputLabels={
+  personality:'Personality', money:'Cash, reserves and investments', monthly:'Monthly finances',
+  market:'Market and jobs', warnings:'Warnings', debts:'Debts', property:'Rental properties',
+  recent:'Recent events before the decision', traits:'Traits',
+};
+
 function savedDecisionLink(id,record,name){
   const {month,label,move,draw,probabilities,decision}=record;
   const evidence={name,month,label,move,draw,probabilities,decision:decision&&{
     provider:decision.provider,model:decision.model,valid:decision.valid,
     sampling:decision.sampling,heuristicReplay:decision.heuristicReplay,
+    offered:decision.offered,context:decision.context,
   }};
   const bytes=new TextEncoder().encode(JSON.stringify(evidence));
   const saved=btoa(String.fromCharCode(...bytes)).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'');
@@ -311,6 +318,9 @@ function readSavedDecision(encoded,month){
       ||(record.probabilities!==undefined&&!odds(record.probabilities))
       ||(decision!==undefined&&(!decision||typeof decision.provider!=='string'
         ||(decision.model!==undefined&&typeof decision.model!=='string')
+        ||(decision.offered!==undefined&&(!Array.isArray(decision.offered)||!decision.offered.every(move=>typeof move==='string')))
+        ||(decision.context!==undefined&&(!decision.context||typeof decision.context!=='object'||Array.isArray(decision.context)
+          ||!Object.values(decision.context).every(value=>typeof value==='string')))
         ||!sampling(decision.sampling)||!sampling(decision.heuristicReplay))))return;
     return {...record,hasProbe:false};
   }catch{
@@ -441,11 +451,38 @@ function decisionReplay(record,model,heuristic){
     shift.title=String(delta);
     row.append(shift);
   }
+  const intervals=[['Decision model',model],['Hand-written rules',heuristic]].flatMap(([label,sampling])=>{
+    const {bounds}=displayDraw(record.draw,drawInterval(sampling,record.draw));
+    return bounds?[[label+' winning interval',bounds.join(' to ')]]:[];
+  });
   section.append(element('h3','Decision model vs. rules baseline'),element('p',takeaway,'replay-result'),statGrid([
     ['Decision model pick',moveName(model.move)],
     ['Rules baseline pick',moveName(heuristic.move)],
-  ]),table,element('p','Both scoring methods use the same situation, available moves, discipline adjustment, and random draw. Model shift shows the difference from the hand-written odds in percentage points.'));
+  ]),table,element('h3','How the same draw was used'),
+  element('p','The model scored a description of the situation. The hand-written rules scored the same state using weights for the resident’s personality, adjusted for factors such as jobs, market returns and vacancies.'),
+  element('p','The engine applies the same discipline setting to both sets of odds. When it sharpens the odds, higher-ranked moves become more likely while their order stays the same. Each move gets a slice of the 0–100% range based on its adjusted odds.'),
+  statGrid([['Shared draw',displayDraw(record.draw).draw],...intervals]),
+  element('p','Model shift is the difference in sampling odds, in percentage points. The model returns scores. The recording cannot identify which input drove an individual score.'));
   return section;
+}
+
+function decisionSituation(record){
+  const details=element('details',null,'decision-details decision-situation');
+  const summary=element('summary','Situation before the decision');
+  summary.dataset.focusKey='decision-situation-'+(record.month??'current');
+  details.append(summary);
+  const context={personality:record.persona,...record.decision?.context};
+  const inputs=Object.entries(decisionInputLabels).filter(([key])=>context[key]);
+  const facts=element('dl');
+  for(const [key,label] of inputs)facts.append(element('dt',label),element('dd',context[key]));
+  if(inputs.length)details.append(facts);
+  if(!record.decision?.context)details.append(element('p','The decision’s financial and market inputs were unavailable.'));
+  const offered=record.decision?.offered??Object.keys(record.probabilities??record.decision?.sampling?.odds??{});
+  if(offered.length)details.append(element('h3','Available moves'),element('p',offered.map(moveName).join(' · ')));
+  if(!context.recent&&record.memories?.length){
+    details.append(element('h3','Recent history at month end'),element('p',record.memories.join(' · ')));
+  }
+  return details;
 }
 
 function appendDecisionEvidence(details,record,residentId=record.id){
@@ -461,7 +498,7 @@ function appendDecisionEvidence(details,record,residentId=record.id){
     ['Decision source',decisionSource(record.decision)],
   ]);
   outcome.classList.add('outcome-summary');
-  details.append(outcome);
+  details.append(outcome,decisionSituation(record));
   if(sampling&&record.decision.heuristicReplay){
     details.append(decisionReplay(record,sampling,record.decision.heuristicReplay));
   }else if(record.decision?.provider==='kev'){

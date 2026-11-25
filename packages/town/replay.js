@@ -98,12 +98,13 @@ export async function replayFetch(path, {signal} = {}) {
   const route = new URL(path, location.href);
   const [kind, first, second] = route.pathname.split('/').slice(3);
   if (!kind) {
-    const {frame} = await frameAt(m, time.month);
+    const {frame,rows} = await frameAt(m, time.month);
     const position = 'Month ' + (time.month - m.firstMonth + 1) + ' of ' + m.published.toLocaleString();
     const status = document.getElementById('replay-position');
     if (status.textContent !== position) status.textContent = position;
     const probeIds = new Set(m.whatIfIds?.[time.month]);
-    const sims = probeIds.size ? frame.sims.map(sim=>({...sim,hasProbe:probeIds.has(sim.id)})) : frame.sims;
+    const decisions = new Map(rows.map(row=>[row.id,row.decision]));
+    const sims = frame.sims.map(sim=>({...sim,decision:decisions.get(sim.id)??sim.decision,hasProbe:probeIds.has(sim.id)}));
     return Response.json({...frame, ...time, sims, featuredDecisionId:m.featuredByMonth?.[time.month]?.id??probeIds.values().next().value});
   }
   if (kind === 'probe') {
@@ -127,7 +128,8 @@ export async function replayFetch(path, {signal} = {}) {
     const id = decodeURIComponent(first);
     const months = entries.flatMap(({frame, rows}) => {
       const row = rows.find(entry => entry.id === id);
-      return row ? [{...row, month: frame.month, label: frame.label, name: frame.sims.find(sim => sim.id === id)?.name,
+      const resident = row && frame.sims.find(sim => sim.id === id);
+      return row ? [{...row, month: frame.month, label: frame.label, name: resident?.name, persona: resident?.persona, memories: resident?.memories,
         hasProbe: m.whatIfIds?.[frame.month]?.includes(id) ?? false}] : [];
     });
     signal?.throwIfAborted();
